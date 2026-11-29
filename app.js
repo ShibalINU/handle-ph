@@ -6,7 +6,7 @@
   //    Use the Project URL and the *publishable* (or legacy "anon") key.
   //    NEVER paste the secret / service_role key in this file.
   // =====================================================================
-  const SUPABASE_URL = "https://xkebheyxajyaeaojhteq.supabase.co/rest/v1/";      // e.g. https://abcdxyz.supabase.co
+  const SUPABASE_URL = "https://xkebheyxajyaeaojhteq.supabase.co";      // e.g. https://abcdxyz.supabase.co
   const SUPABASE_KEY = "sb_publishable_LvKWyN_NeIdcUA0PXXNqtw_c8fGXEn_";  // e.g. sb_publishable_... or eyJ...
 
   const CONFIGURED = /^https:\/\/.+\.supabase\.co/.test(SUPABASE_URL) &&
