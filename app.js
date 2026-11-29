@@ -93,6 +93,11 @@
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
 
+    // highlight the active tab (bottom bar on phones, top nav on desktop)
+    document.querySelectorAll(".bottom-nav [data-nav], .main-nav [data-nav]").forEach(b => {
+      b.classList.toggle("is-active", b.getAttribute("data-nav") === name);
+    });
+
     if (name !== "login") track("page_view", { view: name });
 
     if (name === "browse") { renderListings(); loadListings().then(renderListings); }
@@ -982,6 +987,29 @@
     });
     $("ai-analyze").onclick = aiAnalyze;
   }
+
+  // ---------- MOBILE HELPERS ----------
+  // 1) Lock page scroll while any modal/sheet is open.
+  const modalObserver = new MutationObserver(() => {
+    const open = [...document.querySelectorAll(".modal-backdrop")].some(m => !m.hidden);
+    document.body.classList.toggle("modal-open", open);
+  });
+  document.querySelectorAll(".modal-backdrop").forEach(m =>
+    modalObserver.observe(m, { attributes: true, attributeFilter: ["hidden"] }));
+
+  // 2) Keep the full-screen chat sized to the visible area when the phone keyboard opens.
+  if (window.visualViewport) {
+    const syncViewport = () => {
+      const vv = window.visualViewport;
+      document.documentElement.style.setProperty("--vvh", vv.height + "px");
+      document.documentElement.style.setProperty("--vvt", vv.offsetTop + "px");
+      if (!$("modal-backdrop").hidden) scrollChat();
+    };
+    window.visualViewport.addEventListener("resize", syncViewport);
+    window.visualViewport.addEventListener("scroll", syncViewport);
+    syncViewport();
+  }
+  $("c-message").addEventListener("focus", () => setTimeout(scrollChat, 300));
 
   // ---------- INIT ----------
   initHome();
