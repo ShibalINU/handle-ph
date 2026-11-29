@@ -60,10 +60,8 @@ body.signed-in #consent-note{display:none;}
 }
 .login-error{color:#FFB4B4; font-size:.88rem; margin-bottom:16px;}
 
-/* Mobile header: let the nav scroll on its own row instead of overflowing */
-@media (max-width:760px){
-  .header-row{flex-wrap:wrap; gap:8px; padding:12px 16px;}
-  .main-nav{order:3; width:100%; overflow-x:auto; white-space:nowrap; padding-bottom:4px;}
-  .nav-link{flex-shrink:0;}
-  .account-badge span{display:none;}
-}
+/* Fix: ".modal form" in style.css forces a column layout; keep chat input and review box as rows */
+.modal .chat-input-row{flex-direction:row; align-items:center; gap:10px;}
+.modal .review-box{flex-direction:row; flex-wrap:wrap; align-items:center; gap:8px;}
+.modal .review-box[hidden]{display:none;}
+.chat-input-row input{min-width:0;}
