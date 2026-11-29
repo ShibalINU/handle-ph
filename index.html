@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Handle.ph — Find skilled help you can trust</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="extra.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="role-none">
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a href="#" class="logo" id="logo-link">Handle<span class="logo-dot">.ph</span></a>
+    <nav class="main-nav">
+      <button class="nav-link role-customer-only" data-nav="home">Home</button>
+      <button class="nav-link role-customer-only" data-nav="browse">Browse skills</button>
+      <button class="nav-link role-customer-only" data-nav="assistant">AI Match</button>
+      <button class="nav-link role-customer-only" data-nav="requests">My chats</button>
+
+      <button class="nav-link role-worker-only" data-nav="worker-profile">My profile</button>
+      <button class="nav-link role-worker-only" data-nav="requests">My chats</button>
+      <button class="nav-link role-worker-only" data-nav="browse">Browse skills</button>
+    </nav>
+    <div class="account-badge signed-in-only" id="account-badge">
+      <img class="account-avatar" id="account-avatar" alt="" hidden>
+      <span id="account-name"></span>
+    </div>
+    <button class="nav-cta signed-in-only" id="signout-btn">Sign out</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- LOGIN / ROLE PICKER -->
+  <section id="view-login" class="view">
+    <div class="hero-dark login-hero-dark">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="wrap login-wrap">
+        <p class="eyebrow-free">Welcome to Handle.ph</p>
+        <h1 id="login-heading">Sign in to continue</h1>
+        <p class="hero-sub" id="login-subtext">Sign in with your Google account. Your role and profile are saved to your account.</p>
+
+        <div id="google-signin-container" class="google-signin-container"></div>
+        <p class="consent-note" id="consent-note">
+          Handle.ph is a student pilot (UN SDG 8). By signing in you agree that your name, email, listings,
+          messages, and activity on this site are stored and used for pilot research. Don't share passwords,
+          bank details, or IDs in chat.
+        </p>
+
+        <p class="role-picker-prompt" id="role-picker-prompt" hidden>One more step — how will you use Handle.ph? (This can't be changed later.)</p>
+        <div class="login-options" id="role-picker" hidden>
+          <button class="login-card" data-role="customer">
+            <div class="login-icon">🧑‍💼</div>
+            <h3>Continue as Customer</h3>
+            <p>Search for skilled workers and chat with them directly about a job.</p>
+          </button>
+          <button class="login-card" data-role="worker">
+            <div class="login-icon">🛠️</div>
+            <h3>Continue as Worker</h3>
+            <p>List your skills, build your profile, and get discovered by customers.</p>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOME (customer) -->
+  <section id="view-home" class="view" hidden>
+    <div class="hero-dark">
+      <div class="hero-glow" aria-hidden="true"></div>
+
+      <span class="float-badge badge-1">PLUMBING</span>
+      <span class="float-badge badge-2">TUTORING</span>
+      <span class="float-badge badge-3">EVENTS STAFF</span>
+
+      <div class="wrap hero">
+        <p class="eyebrow-free">Skilled work, sorted.</p>
+        <h1>Find someone who can<br>actually handle it.</h1>
+        <p class="hero-sub">Handle.ph connects people who need work done with tradespeople and freelancers across the Philippines — nearby, and ready to take the job.</p>
+
+        <div class="hero-search-card">
+          <form id="hero-search-form">
+            <div class="search-row">
+              <input type="text" id="hero-search-input" placeholder="e.g. electrician, math tutor, aircon cleaning">
+              <button type="submit">Search</button>
+            </div>
+            <div class="chip-row" id="hero-chip-row"></div>
+          </form>
+        </div>
+
+        <p class="hero-ai-link"><button class="link-btn" data-nav="assistant">Not sure what to search? Describe the job to our AI assistant</button></p>
+
+        <div class="credibility-badge">
+          <div class="avatar-dot" aria-hidden="true">H</div>
+          <div>
+            <strong id="stat-listings">0</strong> skilled workers listed across <strong id="stat-categories">0</strong> categories
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="wrap features-section">
+      <p class="section-eyebrow">Built for real work, done simply</p>
+      <h2>Everything you need to get a job handled</h2>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <div class="feature-icon">🔍</div>
+          <h3>Search by skill</h3>
+          <p>Filter by category, location, and keyword to find who's actually available near you.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">📋</div>
+          <h3>Post in minutes</h3>
+          <p>Workers list what they do, their rate, and their area — live in Browse skills right away.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">💬</div>
+          <h3>Chat directly</h3>
+          <p>Message a worker straight from their listing and keep every conversation in one place.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🇵🇭</div>
+          <h3>Built for the PH</h3>
+          <p>Made for how work actually gets found and hired across Filipino communities.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BROWSE -->
+  <section id="view-browse" class="view" hidden>
+    <div class="wrap">
+      <div class="browse-head">
+        <h2>Browse skills</h2>
+        <p>Search or filter to find someone nearby who can take the job.</p>
+      </div>
+
+      <div class="filter-bar">
+        <input type="text" id="browse-search" placeholder="Search by skill, keyword, or name...">
+        <select id="browse-category">
+          <option value="">All categories</option>
+        </select>
+        <select id="browse-location">
+          <option value="">All locations</option>
+        </select>
+      </div>
+
+      <p class="result-count" id="result-count"></p>
+
+      <div class="listing-grid" id="listing-grid"></div>
+      <p class="empty-state" id="empty-state" hidden>No listings match that search yet. Try a different keyword. We note what people search for so we can bring in more workers.</p>
+    </div>
+  </section>
+
+  <!-- POST A SKILL (worker only) -->
+  <section id="view-post" class="view" hidden>
+    <div class="wrap wrap-narrow">
+      <div class="browse-head">
+        <h2>Add a skill</h2>
+        <p>List what you do. It goes live in Browse skills immediately — type any category, it doesn't have to be from a list.</p>
+      </div>
+
+      <form id="post-form" class="post-form">
+        <div class="field-row">
+          <div class="field">
+            <label for="f-category">Category</label>
+            <input type="text" id="f-category" required placeholder="e.g. Drone photography, Dog grooming..." list="category-options">
+            <datalist id="category-options"></datalist>
+          </div>
+          <div class="field">
+            <label for="f-location">Location (city / barangay)</label>
+            <input type="text" id="f-location" required placeholder="Quezon City">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="f-title">Skill title</label>
+          <input type="text" id="f-title" required placeholder="e.g. Residential electrical repair">
+        </div>
+
+        <div class="field">
+          <label for="f-desc">Description</label>
+          <textarea id="f-desc" required rows="4" placeholder="What you do, your experience, and what makes you reliable."></textarea>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="f-rate">Rate</label>
+            <input type="text" id="f-rate" required placeholder="e.g. ₱500/hr or ₱1,500/job">
+          </div>
+          <div class="field">
+            <label for="f-contact">Mobile number (kept private)</label>
+            <input type="tel" id="f-contact" required placeholder="09XX XXX XXXX" inputmode="numeric">
+          </div>
+        </div>
+
+        <button type="submit" class="submit-btn" id="post-submit">Post this skill</button>
+        <p class="form-note" id="post-confirmation" hidden>Your skill is live. Check your profile to see it.</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- AI ASSISTANT (customer) -->
+  <section id="view-assistant" class="view" hidden>
+    <div class="wrap ai-wrap">
+      <p class="ai-eyebrow"><b>01</b> | AI ASSISTANT</p>
+      <h2 class="ai-title">AI-assisted intake and matching</h2>
+      <div class="ai-grid">
+        <div class="ai-left">
+          <div class="ai-card">
+            <p class="ai-label orange">CUSTOMER TYPES</p>
+            <textarea id="ai-input" rows="3" placeholder="Tumutulo ang gripo sa kusina. Kailangan ko ngayong gabi."></textarea>
+            <div class="ai-actions">
+              <button class="ai-btn" id="ai-analyze" type="button">Analyze</button>
+              <div class="ai-examples" id="ai-examples"></div>
+            </div>
+          </div>
+          <p class="ai-label cyan">THE ASSISTANT</p>
+          <ol class="ai-steps" id="ai-steps">
+            <li data-step="1"><span class="ai-num">1</span><span>Detects likely service and urgency</span><small class="ai-step-note"></small></li>
+            <li data-step="2"><span class="ai-num">2</span><span>Asks one or two necessary questions</span><small class="ai-step-note"></small></li>
+            <li data-step="3"><span class="ai-num">3</span><span>Gives a price range from local rates</span><small class="ai-step-note"></small></li>
+            <li data-step="4"><span class="ai-num">4</span><span>Matches by skill, area, portfolio, and reviews</span><small class="ai-step-note"></small></li>
+            <li data-step="5"><span class="ai-num">5</span><span>Creates a job request for the customer to approve</span><small class="ai-step-note"></small></li>
+          </ol>
+        </div>
+        <aside class="ai-guard">
+          <p class="ai-label orange">GUARDRAILS</p>
+          <ul>
+            <li>Customer confirms category and job details</li>
+            <li>Price ranges are estimates, not quotations</li>
+            <li>AI does not certify worker competence</li>
+            <li>Photos and personal data need consent and secure handling</li>
+            <li>Final ranking never depends on AI alone</li>
+          </ul>
+          <p class="ai-why">Why it matters: Filipino-language intake removes the typing and proposal barrier for first-time users.</p>
+          <p class="ai-proto">Pilot note: this is a rule-based assistant, not a chatbot. What you type here is saved to help us study what people need and improve matching. Don't include sensitive personal details.</p>
+        </aside>
+      </div>
+      <div id="ai-results"></div>
+    </div>
+  </section>
+
+  <!-- MY CHATS (customer + worker) -->
+  <section id="view-requests" class="view" hidden>
+    <div class="wrap wrap-narrow">
+      <div class="browse-head">
+        <h2>My chats</h2>
+        <p id="requests-sub">Your conversations.</p>
+      </div>
+      <div id="requests-list"></div>
+      <p class="empty-state" id="requests-empty" hidden></p>
+    </div>
+  </section>
+
+  <!-- WORKER PROFILE -->
+  <section id="view-worker-profile" class="view" hidden>
+    <div class="profile-cover" id="profile-cover">
+      <div class="profile-avatar-wrap">
+        <div class="profile-avatar" id="profile-avatar"></div>
+      </div>
+    </div>
+    <div class="wrap wrap-narrow profile-body">
+      <div class="profile-headline">
+        <h2 id="profile-name"></h2>
+        <p id="profile-tagline" class="profile-tagline"></p>
+        <p id="profile-location" class="profile-location"></p>
+      </div>
+
+      <button class="link-btn" id="edit-profile-btn">Edit profile</button>
+
+      <div class="profile-section">
+        <h3>About</h3>
+        <p id="profile-bio"></p>
+      </div>
+
+      <div class="profile-section">
+        <div class="profile-section-head">
+          <h3>Services offered</h3>
+          <button class="link-btn" data-nav="post">+ Add a skill</button>
+        </div>
+        <div class="profile-skills" id="profile-skills"></div>
+      </div>
+
+      <div class="profile-section">
+        <div class="profile-section-head">
+          <h3>Portfolio</h3>
+          <button class="link-btn" id="add-portfolio-btn">+ Add work sample</button>
+        </div>
+        <div class="portfolio-grid" id="portfolio-grid"></div>
+        <p class="empty-state" id="portfolio-empty" hidden>No work samples yet — add one to show customers what you do.</p>
+      </div>
+
+      <div class="profile-section">
+        <h3>Reviews</h3>
+        <div id="reviews-list"></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- CHAT MODAL -->
+<div class="modal-backdrop" id="modal-backdrop" hidden>
+  <div class="modal modal-chat" role="dialog" aria-labelledby="modal-title">
+    <button class="modal-close" id="modal-close" aria-label="Close chat">&times;</button>
+    <div class="chat-header">
+      <div class="chat-avatar" id="chat-avatar" aria-hidden="true"></div>
+      <div>
+        <h3 id="modal-title">Chat</h3>
+        <p id="modal-sub"></p>
+      </div>
+    </div>
+    <div class="job-bar" id="job-bar" hidden></div>
+    <div class="chat-messages" id="chat-messages"></div>
+    <form id="review-box" class="review-box" hidden>
+      <label for="rv-rating">Rate this job</label>
+      <select id="rv-rating">
+        <option value="5">★★★★★ (5)</option>
+        <option value="4">★★★★ (4)</option>
+        <option value="3">★★★ (3)</option>
+        <option value="2">★★ (2)</option>
+        <option value="1">★ (1)</option>
+      </select>
+      <input type="text" id="rv-comment" maxlength="300" placeholder="Short comment (optional)">
+      <button type="submit">Submit review</button>
+    </form>
+    <form id="contact-form" class="chat-input-row">
+      <input type="text" id="c-message" required placeholder="Type a message..." autocomplete="off" maxlength="2000">
+      <button type="submit" aria-label="Send message">Send</button>
+    </form>
+  </div>
+</div>
+
+<!-- EDIT PROFILE MODAL -->
+<div class="modal-backdrop" id="edit-profile-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="edit-profile-title">
+    <button class="modal-close" id="edit-profile-close" aria-label="Close">&times;</button>
+    <h3 id="edit-profile-title">Edit profile</h3>
+    <p>This is how customers will see you.</p>
+    <form id="edit-profile-form">
+      <div class="field">
+        <label for="ep-name">Name</label>
+        <input type="text" id="ep-name" required>
+      </div>
+      <div class="field">
+        <label for="ep-tagline">Tagline</label>
+        <input type="text" id="ep-tagline" required placeholder="e.g. Reliable electrician, 10 years experience">
+      </div>
+      <div class="field">
+        <label for="ep-location">Location</label>
+        <input type="text" id="ep-location" required placeholder="e.g. Quezon City">
+      </div>
+      <div class="field">
+        <label for="ep-bio">About you</label>
+        <textarea id="ep-bio" rows="4" required placeholder="Tell customers about your experience and what makes you reliable."></textarea>
+      </div>
+      <button type="submit" class="submit-btn">Save profile</button>
+    </form>
+  </div>
+</div>
+
+<!-- ADD PORTFOLIO MODAL -->
+<div class="modal-backdrop" id="portfolio-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="portfolio-title">
+    <button class="modal-close" id="portfolio-close" aria-label="Close">&times;</button>
+    <h3 id="portfolio-title">Add a work sample</h3>
+    <p>No photo upload in this pilot — pick an icon to represent it.</p>
+    <form id="portfolio-form">
+      <div class="field">
+        <label>Icon</label>
+        <div class="emoji-picker" id="emoji-picker"></div>
+      </div>
+      <div class="field">
+        <label for="pf-title">Title</label>
+        <input type="text" id="pf-title" required placeholder="e.g. Kitchen rewiring, Quezon City">
+      </div>
+      <div class="field">
+        <label for="pf-desc">Description</label>
+        <textarea id="pf-desc" rows="3" required placeholder="What was the job, and how did it go?"></textarea>
+      </div>
+      <button type="submit" class="submit-btn">Add to portfolio</button>
+    </form>
+  </div>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Handle.ph — a student pilot in support of UN SDG 8: Decent Work and Economic Growth.</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
