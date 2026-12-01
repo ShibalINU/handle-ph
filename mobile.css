@@ -181,3 +181,23 @@ body.modal-open{overflow:hidden;}
   .ai-matches{grid-template-columns:minmax(0,1fr);}
   #ai-input{max-width:100%;}
 }
+
+/* ---------- Batch 1 on phones ---------- */
+@media (max-width:760px){
+  /* feedback moves into the header so it never covers page buttons */
+  body.signed-in .fab-feedback{display:none;}
+  body.signed-in .fb-top{
+    display:inline-flex; align-items:center; justify-content:center;
+    width:36px; height:36px; border-radius:50%; flex-shrink:0;
+    background:rgba(255,255,255,.1); color:#C7CEFA; border:none;
+  }
+  .fb-top svg{width:18px; height:18px;}
+
+  /* install banner sits above the tab bar, full width */
+  .install-banner{left:12px; right:12px; max-width:none; bottom:calc(132px + env(safe-area-inset-bottom));}
+
+  .toast{bottom:auto; top:calc(68px + env(safe-area-inset-top));}
+  .check-item{gap:10px;}
+  .check-btn{padding:8px 12px;}
+  .my-listing-actions .job-btn{flex:1; min-height:40px;}
+}
