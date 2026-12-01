@@ -24,16 +24,23 @@
       <button class="nav-link role-customer-only" data-nav="home">Home</button>
       <button class="nav-link role-customer-only" data-nav="browse">Browse skills</button>
       <button class="nav-link role-customer-only" data-nav="assistant">AI Match</button>
+      <button class="nav-link role-customer-only" data-nav="myjobs">Jobs</button>
       <button class="nav-link role-customer-only" data-nav="requests">My chats</button>
 
       <button class="nav-link role-worker-only" data-nav="worker-profile">My profile</button>
+      <button class="nav-link role-worker-only" data-nav="jobboard">Jobs</button>
       <button class="nav-link role-worker-only" data-nav="requests">My chats</button>
       <button class="nav-link role-worker-only" data-nav="browse">Browse skills</button>
     </nav>
-    <div class="account-badge signed-in-only" id="account-badge">
+    <button type="button" class="bell-btn signed-in-only" id="bell-btn" aria-label="Notifications">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
+      <span class="bell-count" id="bell-count" hidden>0</span>
+    </button>
+    <button type="button" class="account-badge signed-in-only" id="account-badge" aria-label="Account menu">
       <img class="account-avatar" id="account-avatar" alt="" hidden>
+      <span class="account-initials" id="account-initials"></span>
       <span id="account-name"></span>
-    </div>
+    </button>
     <button type="button" class="fb-top" id="feedback-top" aria-label="Send feedback">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
     </button>
@@ -59,7 +66,7 @@
           bank details, or IDs in chat. Read our <a href="privacy.html" style="color:#C7CEFA;">Privacy Policy</a> and <a href="terms.html" style="color:#C7CEFA;">Terms</a>.
         </p>
 
-        <p class="role-picker-prompt" id="role-picker-prompt" hidden>One more step — how will you use Handle.ph? (This can't be changed later.)</p>
+        <p class="role-picker-prompt" id="role-picker-prompt" hidden>One more step — how do you want to start? You can switch anytime from your account menu.</p>
         <div class="login-options" id="role-picker" hidden>
           <button class="login-card" data-role="customer">
             <div class="login-icon">🧑‍💼</div>
@@ -253,6 +260,99 @@
     </div>
   </section>
 
+  <!-- MY JOBS (customer) -->
+  <section id="view-myjobs" class="view" hidden>
+    <div class="wrap wrap-narrow">
+      <div class="browse-head">
+        <h2>My jobs</h2>
+        <p>Post what you need and interested workers will send their rates.</p>
+      </div>
+      <button type="button" class="submit-btn" data-nav="postjob">+ Post a job</button>
+      <div id="myjobs-list" class="jobs-list"></div>
+      <p class="empty-state" id="myjobs-empty" hidden>No jobs yet. Post one and workers nearby can respond with their rate.</p>
+    </div>
+  </section>
+
+  <!-- POST A JOB (customer) -->
+  <section id="view-postjob" class="view" hidden>
+    <div class="wrap wrap-narrow">
+      <div class="browse-head">
+        <h2>Post a job</h2>
+        <p>Describe what you need. Workers see the area, not your exact address. You share the address in chat once you pick someone.</p>
+      </div>
+      <form id="postjob-form" class="post-form">
+        <div class="field-row">
+          <div class="field">
+            <label for="pj-category">Type of work</label>
+            <input type="text" id="pj-category" required placeholder="e.g. Plumbing, Tutoring" list="category-options">
+          </div>
+          <div class="field">
+            <label for="pj-location">Area (city / barangay)</label>
+            <input type="text" id="pj-location" required placeholder="e.g. Naga City">
+          </div>
+        </div>
+        <div class="field">
+          <label for="pj-title">Short title</label>
+          <input type="text" id="pj-title" required maxlength="80" placeholder="e.g. Leaking kitchen faucet">
+        </div>
+        <div class="field">
+          <label for="pj-details">Details</label>
+          <textarea id="pj-details" rows="4" required placeholder="What needs to be done? Anything the worker should know?"></textarea>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="pj-date">Preferred date</label>
+            <input type="date" id="pj-date">
+          </div>
+          <div class="field">
+            <label for="pj-time">Preferred time</label>
+            <select id="pj-time">
+              <option>Anytime</option>
+              <option>Morning</option>
+              <option>Afternoon</option>
+              <option>Evening</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="pj-budget">Your budget (optional)</label>
+            <input type="text" id="pj-budget" placeholder="e.g. ₱500/hr or ₱1,500">
+          </div>
+          <div class="field">
+            <label for="pj-urgency">How soon?</label>
+            <select id="pj-urgency">
+              <option value="flexible">Flexible</option>
+              <option value="soon">Soon: within a few days</option>
+              <option value="urgent">Urgent: today or tonight</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" class="submit-btn" id="postjob-submit">Post this job</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- JOB BOARD (worker) -->
+  <section id="view-jobboard" class="view" hidden>
+    <div class="wrap wrap-narrow">
+      <div class="browse-head">
+        <h2>Jobs</h2>
+        <p>Customers are looking for help. Tap "I'm interested" and send your rate.</p>
+      </div>
+      <div class="tab-row">
+        <button type="button" class="tab-btn is-active" id="jb-tab-open">Open jobs</button>
+        <button type="button" class="tab-btn" id="jb-tab-offers">My offers</button>
+      </div>
+      <div class="filter-bar" id="jb-filters">
+        <select id="jb-category"><option value="">All types of work</option></select>
+        <select id="jb-location"><option value="">All areas</option></select>
+      </div>
+      <div id="jobboard-list" class="jobs-list"></div>
+      <p class="empty-state" id="jobboard-empty" hidden></p>
+    </div>
+  </section>
+
   <!-- MY CHATS (customer + worker) -->
   <section id="view-requests" class="view" hidden>
     <div class="wrap wrap-narrow">
@@ -335,6 +435,7 @@
       </div>
     </div>
     <div class="job-bar" id="job-bar" hidden></div>
+    <details class="job-card" id="job-card" hidden></details>
     <div class="chat-messages" id="chat-messages"></div>
     <form id="review-box" class="review-box" hidden>
       <label for="rv-rating">Rate this job</label>
@@ -407,6 +508,156 @@
         <textarea id="pf-desc" rows="3" required placeholder="What was the job, and how did it go?"></textarea>
       </div>
       <button type="submit" class="submit-btn">Add to portfolio</button>
+    </form>
+  </div>
+</div>
+
+<!-- ACCOUNT MENU -->
+<div class="modal-backdrop account-backdrop" id="account-backdrop" hidden>
+  <div class="modal account-sheet" role="dialog" aria-label="Account menu">
+    <button class="modal-close" id="account-close" aria-label="Close">&times;</button>
+    <div class="acct-head">
+      <div class="acct-avatar" id="acct-avatar"></div>
+      <div class="acct-who">
+        <strong id="acct-name"></strong>
+        <small id="acct-email"></small>
+        <span class="acct-mode" id="acct-mode"></span>
+      </div>
+    </div>
+    <button type="button" class="acct-row" id="acct-switch-mode">
+      <span class="acct-row-title" id="acct-switch-title"></span>
+      <span class="acct-row-sub" id="acct-switch-sub"></span>
+    </button>
+    <button type="button" class="acct-row" id="acct-switch-google">
+      <span class="acct-row-title">Switch Google account</span>
+      <span class="acct-row-sub">Sign in with a different Gmail address</span>
+    </button>
+    <button type="button" class="acct-row danger" id="acct-signout">
+      <span class="acct-row-title">Sign out</span>
+    </button>
+  </div>
+</div>
+
+<!-- NOTIFICATIONS -->
+<div class="modal-backdrop" id="notif-backdrop" hidden>
+  <div class="modal notif-sheet" role="dialog" aria-labelledby="notif-title">
+    <button class="modal-close" id="notif-close" aria-label="Close">&times;</button>
+    <h3 id="notif-title">Notifications</h3>
+    <div id="notif-list"></div>
+    <p class="empty-state" id="notif-empty" hidden>You're all caught up.</p>
+  </div>
+</div>
+
+<!-- SEND OFFER (worker) -->
+<div class="modal-backdrop" id="offer-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="offer-title">
+    <button class="modal-close" id="offer-close" aria-label="Close">&times;</button>
+    <h3 id="offer-title">I'm interested</h3>
+    <p id="of-job"></p>
+    <form id="offer-form">
+      <div class="field">
+        <label for="of-rate">Your rate for this job</label>
+        <input type="text" id="of-rate" required placeholder="e.g. ₱500/hr or ₱1,500">
+      </div>
+      <div class="field">
+        <label for="of-message">Message (optional)</label>
+        <textarea id="of-message" rows="3" maxlength="500" placeholder="Short intro: your experience, when you can come."></textarea>
+      </div>
+      <button type="submit" class="submit-btn">Send offer</button>
+    </form>
+  </div>
+</div>
+
+<!-- BOOK A WORKER (customer) -->
+<div class="modal-backdrop" id="booking-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="booking-title">
+    <button class="modal-close" id="booking-close" aria-label="Close">&times;</button>
+    <h3 id="booking-title">Request a booking</h3>
+    <p id="bk-who"></p>
+    <form id="booking-form">
+      <div class="field-row">
+        <div class="field">
+          <label for="bk-date">Date</label>
+          <input type="date" id="bk-date" required>
+        </div>
+        <div class="field">
+          <label for="bk-time">Time</label>
+          <input type="time" id="bk-time">
+        </div>
+      </div>
+      <div class="field">
+        <label for="bk-address">Address (only this worker will see it)</label>
+        <textarea id="bk-address" rows="2" required placeholder="House no., street, barangay, city"></textarea>
+      </div>
+      <div class="field">
+        <label for="bk-notes">What do you need done?</label>
+        <textarea id="bk-notes" rows="3" required placeholder="Short description of the job"></textarea>
+      </div>
+      <button type="submit" class="submit-btn">Send booking request</button>
+    </form>
+  </div>
+</div>
+
+<!-- JOB DETAILS (inside a chat) -->
+<div class="modal-backdrop" id="terms-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="terms-title">
+    <button class="modal-close" id="terms-close" aria-label="Close">&times;</button>
+    <h3 id="terms-title">Job details</h3>
+    <p>Both of you can see and edit this. Only the two of you see the address.</p>
+    <form id="terms-form">
+      <div class="field">
+        <label for="tm-scope">What will be done</label>
+        <textarea id="tm-scope" rows="3" placeholder="Scope of the work"></textarea>
+      </div>
+      <div class="field">
+        <label for="tm-price">Agreed price</label>
+        <input type="text" id="tm-price" required placeholder="e.g. ₱600 or ₱500/hr">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="tm-date">Date</label>
+          <input type="date" id="tm-date">
+        </div>
+        <div class="field">
+          <label for="tm-time">Time</label>
+          <input type="time" id="tm-time">
+        </div>
+      </div>
+      <div class="field">
+        <label for="tm-address">Address</label>
+        <textarea id="tm-address" rows="2" placeholder="House no., street, barangay, city"></textarea>
+      </div>
+      <button type="submit" class="submit-btn">Save details</button>
+    </form>
+  </div>
+</div>
+
+<!-- RECORD PAYMENT (inside a chat) -->
+<div class="modal-backdrop" id="pay-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="pay-title">
+    <button class="modal-close" id="pay-close" aria-label="Close">&times;</button>
+    <h3 id="pay-title">Record payment</h3>
+    <p>Handle.ph doesn't move money. This just records how you settled it, so the other person can confirm.</p>
+    <form id="pay-form">
+      <div class="field">
+        <label for="pm-method">Paid through</label>
+        <select id="pm-method">
+          <option value="gcash">GCash</option>
+          <option value="maya">Maya</option>
+          <option value="cash">Cash</option>
+          <option value="bank">Bank transfer</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="pm-amount">Amount (₱)</label>
+        <input type="number" id="pm-amount" required min="0" step="0.01" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="pm-ref">Reference number (optional)</label>
+        <input type="text" id="pm-ref" maxlength="60" placeholder="e.g. GCash ref no.">
+      </div>
+      <button type="submit" class="submit-btn">Save payment</button>
     </form>
   </div>
 </div>
@@ -517,10 +768,12 @@
   <button class="bn-item role-customer-only" data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span>Home</span></button>
   <button class="bn-item role-customer-only" data-nav="browse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Browse</span></button>
   <button class="bn-item role-customer-only" data-nav="assistant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/></svg><span>AI Match</span></button>
+  <button class="bn-item role-customer-only" data-nav="myjobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/></svg><span>Jobs</span></button>
   <button class="bn-item role-customer-only" data-nav="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Chats</span></button>
 
   <button class="bn-item role-worker-only" data-nav="worker-profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>Profile</span></button>
   <button class="bn-item role-worker-only" data-nav="post"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Add skill</span></button>
+  <button class="bn-item role-worker-only" data-nav="jobboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/></svg><span>Jobs</span></button>
   <button class="bn-item role-worker-only" data-nav="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Chats</span></button>
   <button class="bn-item role-worker-only" data-nav="browse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Browse</span></button>
 </nav>
