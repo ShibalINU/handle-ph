@@ -2,15 +2,14 @@
   "use strict";
 
   // =====================================================================
-  // 1) CONFIG — paste your two Supabase values here (Project Settings > API)
-  //    Use the Project URL and the *publishable* (or legacy "anon") key.
-  //    NEVER paste the secret / service_role key in this file.
+  // 1) CONFIG now lives in config.js (so app updates never overwrite your keys)
   // =====================================================================
-  const SUPABASE_URL = "https://xkebheyxajyaeaojhteq.supabase.co";      // e.g. https://abcdxyz.supabase.co
-  const SUPABASE_KEY = "sb_publishable_LvKWyN_NeIdcUA0PXXNqtw_c8fGXEn_";  // e.g. sb_publishable_... or eyJ...
+  const CFG = window.HANDLE_CONFIG || {};
+  const SUPABASE_URL = String(CFG.SUPABASE_URL || "").trim().replace(/\/rest\/v1\/?$/, "").replace(/\/+$/, "");
+  const SUPABASE_KEY = String(CFG.SUPABASE_KEY || "").trim();
 
-  const CONFIGURED = /^https:\/\/.+\.supabase\.co/.test(SUPABASE_URL) &&
-                     !/^PASTE/.test(SUPABASE_KEY) && !!window.supabase;
+  const CONFIGURED = /^https:\/\/.+\.supabase\.co$/.test(SUPABASE_URL) &&
+                     SUPABASE_KEY.length > 20 && !/^PASTE/.test(SUPABASE_KEY) && !!window.supabase;
   const sb = CONFIGURED ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
   const $ = id => document.getElementById(id);
@@ -20,6 +19,8 @@
     "Beauty & Wellness", "Tech Support", "Events Staffing", "Automotive", "Gardening"
   ];
   const EMOJI_OPTIONS = ["🛠️", "🔧", "💡", "🧰", "🏠", "🚿", "🎨", "🧹", "📐", "🌱", "🚗", "📷"];
+  const DEFAULT_TAGLINE = "Add a tagline about what you do";
+  const DEFAULT_BIO = "Tell customers about your experience and what makes you reliable.";
 
   // ---------- STATE ----------
   let currentAccount = null;   // { id, email, name, picture }
@@ -29,6 +30,7 @@
   let portfolioOwners = new Set();
   let bootedUserId = null;
   let lastResultCount = 0;
+  let currentView = "login";
 
   // ---------- HELPERS ----------
   function escapeHtml(str) {
@@ -93,6 +95,8 @@
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
 
+    currentView = name;
+
     // highlight the active tab (bottom bar on phones, top nav on desktop)
     document.querySelectorAll(".bottom-nav [data-nav], .main-nav [data-nav]").forEach(b => {
       b.classList.toggle("is-active", b.getAttribute("data-nav") === name);
@@ -104,7 +108,7 @@
     if (name === "home" || name === "assistant") loadListings().then(refreshHomeStats);
     if (name === "requests") renderRequests();
     if (name === "worker-profile") renderWorkerProfile();
-    if (name === "post") loadListings().then(populateCategoryDatalist);
+    if (name === "post") { loadListings().then(populateCategoryDatalist); prefillPhone(); }
   }
 
   document.querySelectorAll("[data-nav]").forEach(el => {
@@ -131,7 +135,7 @@
 
   function initLoginUI() {
     if (!CONFIGURED) {
-      setLoginMessage('<div class="config-warning"><b>Setup needed.</b> Open app.js and paste your Supabase Project URL and publishable key at the top of the file. Also check that the Supabase script in index.html loaded (no ad blocker or offline).</div>');
+      setLoginMessage('<div class="config-warning"><b>Setup needed.</b> Open config.js and paste your Supabase Project URL and publishable key. Also check that config.js was uploaded next to index.html and that the Supabase script loaded (no ad blocker, and you are online).</div>');
       return false;
     }
     setLoginMessage('<button type="button" class="ai-btn" id="google-btn">Continue with Google</button>');
@@ -438,7 +442,7 @@
   });
 
   // ---------- CHAT (real-time, between a customer and a worker) ----------
-  const chat = { thread: null, channel: null, rendered: new Set(), reviewed: false };
+  const chat = { thread: null, channel: null, rendered: new Set(), reviewed: false, sent: 0 };
 
   async function openChat(listingId, source) {
     if (!currentAccount || currentRole() !== "customer") return;
@@ -468,6 +472,7 @@
     chat.thread = t;
     chat.rendered = new Set();
     chat.reviewed = false;
+    chat.sent = 0;
 
     const iAmCustomer = t.customer_id === currentAccount.id;
     const other = iAmCustomer ? (t.worker && t.worker.name) : (t.customer && t.customer.name);
@@ -481,6 +486,10 @@
       const rv = await sb.from("reviews").select("id").eq("thread_id", t.id).maybeSingle();
       chat.reviewed = !!(rv && rv.data);
     }
+    // remember which pilot surveys this person already answered for this chat
+    const sv = await sb.from("surveys").select("kind").eq("thread_id", t.id).eq("user_id", currentAccount.id);
+    (sv.data || []).forEach(x => surveyDone.add(t.id + ":" + x.kind));
+
     renderJobBar();
 
     const { data: msgs, error: mErr } = await sb.from("messages").select("*").eq("thread_id", t.id).order("created_at", { ascending: true });
@@ -503,11 +512,14 @@
   }
 
   function closeChatModal() {
+    const t = chat.thread, sent = chat.sent;
     $("modal-backdrop").hidden = true;
     $("contact-form").reset();
     closeChatChannel();
     chat.thread = null;
+    chat.sent = 0;
     if (!$("view-requests").hidden) renderRequests();
+    if (t && currentAccount) maybeAskSurvey(t, sent);
   }
   $("modal-close").addEventListener("click", closeChatModal);
   $("modal-backdrop").addEventListener("click", (e) => {
@@ -551,7 +563,7 @@
     if (error) { alert("Message not sent: " + errText(error)); return false; }
     addMessage(data);
     scrollChat();
-    if (!kind) track("message_sent", { thread_id: chat.thread.id });
+    if (!kind) { chat.sent++; track("message_sent", { thread_id: chat.thread.id }); }
     return true;
   }
 
@@ -684,7 +696,7 @@
   }, 15000);
 
   // ---------- WORKER PROFILE ----------
-  async function renderWorkerProfile() {
+  async function renderWorkerProfileBase() {
     if (!myProfile) return;
     const p = myProfile;
     $("profile-avatar").textContent = initials(p.name);
@@ -747,20 +759,37 @@
     });
   }
 
-  // ---------- EDIT PROFILE MODAL ----------
-  $("edit-profile-btn").addEventListener("click", () => {
+  // ---------- WORKER PROFILE: wrapper adds "My listings" + onboarding checklist ----------
+  async function renderWorkerProfile() {
+    await renderWorkerProfileBase();
+    if (!currentAccount) return;
+    const rows = await loadMyListings();
+    renderMyListings(rows);
+    await renderChecklist(rows);
+  }
+
+  // ---------- EDIT PROFILE MODAL (name, tagline, location, bio, private phone) ----------
+  async function openEditProfile() {
     $("ep-name").value = myProfile.name || "";
-    $("ep-tagline").value = myProfile.tagline || "";
+    $("ep-tagline").value = myProfile.tagline === DEFAULT_TAGLINE ? "" : (myProfile.tagline || "");
     $("ep-location").value = myProfile.location || "";
-    $("ep-bio").value = myProfile.bio || "";
+    $("ep-bio").value = myProfile.bio === DEFAULT_BIO ? "" : (myProfile.bio || "");
+    $("ep-phone").value = "";
     $("edit-profile-backdrop").hidden = false;
-  });
+    const { data } = await sb.from("profile_private").select("phone").eq("id", currentAccount.id).maybeSingle();
+    if (data && data.phone && !$("ep-phone").value) $("ep-phone").value = data.phone;
+  }
+  $("edit-profile-btn").addEventListener("click", openEditProfile);
   $("edit-profile-close").addEventListener("click", () => { $("edit-profile-backdrop").hidden = true; });
   $("edit-profile-backdrop").addEventListener("click", (e) => {
     if (e.target.id === "edit-profile-backdrop") $("edit-profile-backdrop").hidden = true;
   });
   $("edit-profile-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const phoneRaw = $("ep-phone").value.trim();
+    const phone = phoneRaw ? normalizePhone(phoneRaw) : null;
+    if (phoneRaw && !phone) { alert("Please enter a valid Philippine mobile number, like 0917 123 4567."); return; }
+
     const patch = {
       name: $("ep-name").value.trim(),
       tagline: $("ep-tagline").value.trim(),
@@ -769,11 +798,180 @@
     };
     const { data, error } = await sb.from("profiles").update(patch).eq("id", currentAccount.id).select().single();
     if (error) { alert("Couldn't save your profile: " + errText(error)); return; }
+    if (phone) {
+      const r = await sb.from("profile_private").upsert({ id: currentAccount.id, phone: phone, updated_at: new Date().toISOString() });
+      if (r.error) alert("Your profile was saved, but the number wasn't: " + errText(r.error));
+    }
     myProfile = data;
     $("edit-profile-backdrop").hidden = true;
     updateAccountBadge();
+    track("profile_updated", { has_phone: !!phone });
     renderWorkerProfile();
   });
+
+  // ---------- MY LISTINGS (edit / pause / delete) ----------
+  let editingListingId = null;
+
+  function parseRate(rate) {
+    const unit = rate.match(/\/\s*([A-Za-z]+)/);
+    return { rate_value: aiNum(rate), rate_unit: unit ? unit[1].toLowerCase() : null };
+  }
+  function normalizeCategory(c) {
+    const known = allKnownCategories().find(k => k.toLowerCase() === c.toLowerCase());
+    return known || c;
+  }
+  async function loadMyListings() {
+    const { data, error } = await sb.from("listings").select("*")
+      .eq("owner_id", currentAccount.id).order("created_at", { ascending: false });
+    if (error) { console.error(error); return []; }
+    return data || [];
+  }
+  async function refreshWorkerListings() {
+    const rows = await loadMyListings();
+    renderMyListings(rows);
+    await loadListings();
+    populateCategoryDatalist();
+    await renderChecklist(rows);
+  }
+
+  function renderMyListings(rows) {
+    const box = $("my-listings");
+    box.innerHTML = "";
+    $("my-listings-empty").hidden = rows.length !== 0;
+    rows.forEach(r => {
+      const card = document.createElement("div");
+      card.className = "my-listing" + (r.is_active ? "" : " is-paused");
+      card.innerHTML = `
+        <div class="my-listing-top">
+          <div>
+            <h4>${escapeHtml(r.title)}</h4>
+            <p>${escapeHtml(r.category)} · ${escapeHtml(r.location || "")} · ${escapeHtml(r.rate_text || "")}</p>
+          </div>
+          <span class="listing-state ${r.is_active ? "is-live" : "is-off"}">${r.is_active ? "Live" : "Paused"}</span>
+        </div>
+        <div class="my-listing-actions">
+          <button type="button" class="job-btn" data-act="edit">Edit</button>
+          <button type="button" class="job-btn ghost" data-act="toggle">${r.is_active ? "Pause" : "Resume"}</button>
+          <button type="button" class="job-btn ghost danger" data-act="delete">Delete</button>
+        </div>`;
+      card.querySelector('[data-act="edit"]').onclick = () => openEditListing(r);
+      card.querySelector('[data-act="toggle"]').onclick = () => toggleListing(r);
+      card.querySelector('[data-act="delete"]').onclick = () => deleteListing(r);
+      box.appendChild(card);
+    });
+  }
+
+  function openEditListing(r) {
+    editingListingId = r.id;
+    $("el-category").value = r.category || "";
+    $("el-location").value = r.location || "";
+    $("el-title").value = r.title || "";
+    $("el-desc").value = r.descr || "";
+    $("el-rate").value = r.rate_text || "";
+    populateCategoryDatalist();
+    $("edit-listing-backdrop").hidden = false;
+  }
+  $("edit-listing-close").addEventListener("click", () => { $("edit-listing-backdrop").hidden = true; });
+  $("edit-listing-backdrop").addEventListener("click", (e) => {
+    if (e.target.id === "edit-listing-backdrop") $("edit-listing-backdrop").hidden = true;
+  });
+  $("edit-listing-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!editingListingId) return;
+    const rate = $("el-rate").value.trim();
+    const patch = Object.assign({
+      category: normalizeCategory($("el-category").value.trim()),
+      title: $("el-title").value.trim(),
+      descr: $("el-desc").value.trim(),
+      location: $("el-location").value.trim(),
+      rate_text: rate
+    }, parseRate(rate));
+    const { error } = await sb.from("listings").update(patch).eq("id", editingListingId).eq("owner_id", currentAccount.id);
+    if (error) { alert("Couldn't save your changes: " + errText(error)); return; }
+    track("listing_updated", { category: patch.category, location: patch.location, rate_value: patch.rate_value });
+    $("edit-listing-backdrop").hidden = true;
+    editingListingId = null;
+    toast("Skill updated");
+    refreshWorkerListings();
+  });
+
+  async function toggleListing(r) {
+    const next = !r.is_active;
+    const { error } = await sb.from("listings").update({ is_active: next }).eq("id", r.id).eq("owner_id", currentAccount.id);
+    if (error) { alert("Couldn't update that listing: " + errText(error)); return; }
+    track(next ? "listing_resumed" : "listing_paused", { category: r.category });
+    toast(next ? "Listing is live again" : "Listing paused. Customers can't see it.");
+    refreshWorkerListings();
+  }
+
+  async function deleteListing(r) {
+    if (!confirm('Delete "' + r.title + '"? This can\'t be undone. Existing chats are kept.')) return;
+    const { error } = await sb.from("listings").delete().eq("id", r.id).eq("owner_id", currentAccount.id);
+    if (error) { alert("Couldn't delete that listing: " + errText(error)); return; }
+    track("listing_deleted", { category: r.category });
+    toast("Listing deleted");
+    refreshWorkerListings();
+  }
+
+  async function prefillPhone() {
+    if (!currentAccount) return;
+    const { data } = await sb.from("profile_private").select("phone").eq("id", currentAccount.id).maybeSingle();
+    if (data && data.phone && !$("f-contact").value) $("f-contact").value = data.phone;
+  }
+
+  // ---------- WORKER ONBOARDING CHECKLIST ----------
+  async function renderChecklist(rows) {
+    const card = $("onboarding-card");
+    if (!card || !currentAccount || !myProfile) return;
+    const uid = currentAccount.id;
+    const [ph, pf] = await Promise.all([
+      sb.from("profile_private").select("phone").eq("id", uid).maybeSingle(),
+      sb.from("portfolio_items").select("id", { count: "exact", head: true }).eq("owner_id", uid)
+    ]);
+    const p = myProfile;
+    const items = [
+      { done: !!(p.tagline && p.tagline !== DEFAULT_TAGLINE && p.bio && p.bio !== DEFAULT_BIO && p.location),
+        text: "Complete your profile", hint: "Tagline, about you, and your area", btn: "Edit profile",
+        act: () => $("edit-profile-btn").click() },
+      { done: rows.length > 0,
+        text: "Post your first skill", hint: "So customers can find you", btn: "Add a skill",
+        act: () => showView("post") },
+      { done: !!(ph.data && ph.data.phone),
+        text: "Add your mobile number", hint: "Private. Only the Handle.ph team can see it", btn: "Add number",
+        act: () => $("edit-profile-btn").click() },
+      { done: (pf.count || 0) > 0,
+        text: "Add a work sample", hint: "Show customers what you can do", btn: "Add sample",
+        act: () => $("add-portfolio-btn").click() }
+    ];
+    const doneCount = items.filter(i => i.done).length;
+
+    if (doneCount === items.length) {
+      card.hidden = true;
+      if (!p.onboarded_at) {
+        const { data } = await sb.from("profiles").update({ onboarded_at: new Date().toISOString() }).eq("id", uid).select().single();
+        if (data) { myProfile = data; track("onboarding_completed", {}); toast("Profile complete. You're ready for customers!"); }
+      }
+      return;
+    }
+
+    card.hidden = false;
+    card.innerHTML =
+      '<h3>Get set up</h3><p class="checklist-sub">' + doneCount + " of " + items.length + " done. Complete profiles get found more.</p>" +
+      '<div class="checklist-bar"><span style="width:' + Math.round(doneCount / items.length * 100) + '%"></span></div>';
+    items.forEach(it => {
+      const row = document.createElement("div");
+      row.className = "check-item" + (it.done ? " is-done" : "");
+      row.innerHTML = '<span class="check-dot">' + (it.done ? "✓" : "") + "</span>" +
+        '<div class="check-text"><strong>' + escapeHtml(it.text) + "</strong><small>" + escapeHtml(it.hint) + "</small></div>";
+      if (!it.done) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "check-btn"; b.textContent = it.btn;
+        b.onclick = it.act;
+        row.appendChild(b);
+      }
+      card.appendChild(row);
+    });
+  }
 
   // ---------- ADD PORTFOLIO MODAL ----------
   let selectedEmoji = EMOJI_OPTIONS[0];
@@ -986,6 +1184,174 @@
       $("ai-examples").appendChild(b);
     });
     $("ai-analyze").onclick = aiAnalyze;
+  }
+
+  // ---------- TOAST ----------
+  function toast(msg) {
+    document.querySelectorAll(".toast").forEach(x => x.remove());
+    const t = document.createElement("div");
+    t.className = "toast";
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.classList.add("is-out"), 2600);
+    setTimeout(() => t.remove(), 3100);
+  }
+
+  // ---------- FEEDBACK BUTTON ----------
+  $("feedback-fab").addEventListener("click", () => {
+    $("feedback-form").reset();
+    $("feedback-backdrop").hidden = false;
+    track("feedback_opened", { view: currentView });
+  });
+  $("feedback-top").addEventListener("click", () => $("feedback-fab").click());
+  $("feedback-close").addEventListener("click", () => { $("feedback-backdrop").hidden = true; });
+  $("feedback-backdrop").addEventListener("click", (e) => {
+    if (e.target.id === "feedback-backdrop") $("feedback-backdrop").hidden = true;
+  });
+  $("feedback-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!currentAccount) return;
+    const message = $("fb-message").value.trim();
+    if (!message) return;
+    const kind = $("fb-kind").value;
+    const { error } = await sb.from("feedback").insert({
+      user_id: currentAccount.id,
+      kind: kind,
+      message: message,
+      rating: parseInt($("fb-rating").value, 10) || null,
+      page: currentView,
+      device: window.innerWidth <= 760 ? "phone" : "desktop"
+    });
+    if (error) { alert("Couldn't send your feedback: " + errText(error)); return; }
+    track("feedback_sent", { kind: kind, view: currentView });
+    $("feedback-backdrop").hidden = true;
+    toast("Thanks! Your feedback was sent.");
+  });
+
+  // ---------- PILOT SURVEYS (after a chat, after a job) ----------
+  const surveyDone = new Set();      // "threadId:kind" already answered
+  const surveySkipped = new Set();   // skipped this session, don't nag again
+  let surveyCtx = null, surveyAnswer = null;
+
+  const SURVEY_TEXT = {
+    after_chat: {
+      q: "Did you find what you needed?",
+      opts: [["yes", "Yes"], ["partly", "Not yet"], ["no", "No"]],
+      ph: "What was missing? (optional)"
+    },
+    after_job_customer: {
+      q: "Would you use Handle.ph again for your next job?",
+      opts: [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]],
+      ph: "Anything we should improve? (optional)"
+    },
+    after_job_worker: {
+      q: "Would you use Handle.ph again to find customers?",
+      opts: [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]],
+      ph: "Anything we should improve? (optional)"
+    }
+  };
+
+  function maybeAskSurvey(t, sent) {
+    if (!currentAccount) return;
+    const role = t.customer_id === currentAccount.id ? "customer" : "worker";
+    let kind = null;
+    if (t.job_status === "completed") kind = "after_job";
+    else if (role === "customer" && sent > 0) kind = "after_chat";
+    if (!kind) return;
+    const key = t.id + ":" + kind;
+    if (surveyDone.has(key) || surveySkipped.has(key)) return;
+    openSurvey({ kind: kind, threadId: t.id, key: key, role: role });
+  }
+
+  function openSurvey(ctx) {
+    const cfg = ctx.kind === "after_chat" ? SURVEY_TEXT.after_chat
+      : (ctx.role === "customer" ? SURVEY_TEXT.after_job_customer : SURVEY_TEXT.after_job_worker);
+    surveyCtx = ctx;
+    surveyAnswer = null;
+    $("sv-q").textContent = cfg.q;
+    $("sv-comment").value = "";
+    $("sv-comment").placeholder = cfg.ph;
+    $("sv-send").disabled = true;
+    const box = $("sv-options");
+    box.innerHTML = "";
+    cfg.opts.forEach(o => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "sv-opt"; b.textContent = o[1];
+      b.onclick = () => {
+        surveyAnswer = o[0];
+        box.querySelectorAll(".sv-opt").forEach(x => x.classList.remove("is-selected"));
+        b.classList.add("is-selected");
+        $("sv-send").disabled = false;
+      };
+      box.appendChild(b);
+    });
+    $("survey-backdrop").hidden = false;
+  }
+
+  function skipSurvey() {
+    if (surveyCtx) {
+      surveySkipped.add(surveyCtx.key);
+      track("survey_skipped", { kind: surveyCtx.kind });
+    }
+    surveyCtx = null;
+    $("survey-backdrop").hidden = true;
+  }
+  $("sv-skip").addEventListener("click", skipSurvey);
+  $("survey-close").addEventListener("click", skipSurvey);
+  $("survey-backdrop").addEventListener("click", (e) => { if (e.target.id === "survey-backdrop") skipSurvey(); });
+
+  $("sv-send").addEventListener("click", async () => {
+    if (!surveyCtx || !surveyAnswer) return;
+    const ctx = surveyCtx;
+    const { error } = await sb.from("surveys").insert({
+      user_id: currentAccount.id,
+      thread_id: ctx.threadId,
+      kind: ctx.kind,
+      role: ctx.role,
+      answer: surveyAnswer,
+      comment: $("sv-comment").value.trim() || null
+    });
+    if (error && error.code !== "23505") { alert("Couldn't save your answer: " + errText(error)); return; }
+    surveyDone.add(ctx.key);
+    track("survey_submitted", { kind: ctx.kind, role: ctx.role, answer: surveyAnswer });
+    surveyCtx = null;
+    $("survey-backdrop").hidden = true;
+    toast("Thanks for the feedback!");
+  });
+
+  // ---------- INSTALLABLE APP (home screen icon) ----------
+  let deferredInstall = null;
+  function bannerDismissed() { try { return localStorage.getItem("handleph_install_dismissed") === "1"; } catch (e) { return false; } }
+  function hideInstallUI() { $("install-banner").hidden = true; $("install-btn").hidden = true; }
+
+  async function runInstall() {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    const choice = await deferredInstall.userChoice;
+    track("install_prompt", { outcome: choice && choice.outcome });
+    deferredInstall = null;
+    hideInstallUI();
+  }
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    $("install-btn").hidden = false;
+    if (!bannerDismissed()) $("install-banner").hidden = false;
+  });
+  window.addEventListener("appinstalled", () => { track("app_installed", {}); deferredInstall = null; hideInstallUI(); });
+  $("install-btn").addEventListener("click", runInstall);
+  $("install-banner-btn").addEventListener("click", runInstall);
+  $("install-banner-x").addEventListener("click", () => {
+    try { localStorage.setItem("handleph_install_dismissed", "1"); } catch (e) { /* ignore */ }
+    $("install-banner").hidden = true;
+  });
+
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone;
+  if (isIos && !isStandalone) $("ios-install-hint").hidden = false;
+
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
   }
 
   // ---------- MOBILE HELPERS ----------

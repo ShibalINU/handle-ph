@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0A0F2C">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Handle.ph">
 <title>Handle.ph — Find skilled help you can trust</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="extra.css">
@@ -29,6 +34,9 @@
       <img class="account-avatar" id="account-avatar" alt="" hidden>
       <span id="account-name"></span>
     </div>
+    <button type="button" class="fb-top" id="feedback-top" aria-label="Send feedback">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+    </button>
     <button class="nav-cta signed-in-only" id="signout-btn">Sign out</button>
   </div>
 </header>
@@ -273,6 +281,8 @@
 
       <button class="link-btn" id="edit-profile-btn">Edit profile</button>
 
+      <div class="checklist" id="onboarding-card" hidden></div>
+
       <div class="profile-section">
         <h3>About</h3>
         <p id="profile-bio"></p>
@@ -284,6 +294,15 @@
           <button class="link-btn" data-nav="post">+ Add a skill</button>
         </div>
         <div class="profile-skills" id="profile-skills"></div>
+      </div>
+
+      <div class="profile-section">
+        <div class="profile-section-head">
+          <h3>My listings</h3>
+          <button class="link-btn" data-nav="post">+ Add a skill</button>
+        </div>
+        <div id="my-listings"></div>
+        <p class="empty-state" id="my-listings-empty" hidden>You haven't posted a skill yet.</p>
       </div>
 
       <div class="profile-section">
@@ -359,6 +378,10 @@
         <label for="ep-bio">About you</label>
         <textarea id="ep-bio" rows="4" required placeholder="Tell customers about your experience and what makes you reliable."></textarea>
       </div>
+      <div class="field">
+        <label for="ep-phone">Mobile number (private)</label>
+        <input type="tel" id="ep-phone" placeholder="09XX XXX XXXX" inputmode="numeric">
+      </div>
       <button type="submit" class="submit-btn">Save profile</button>
     </form>
   </div>
@@ -388,9 +411,104 @@
   </div>
 </div>
 
+<!-- EDIT LISTING MODAL -->
+<div class="modal-backdrop" id="edit-listing-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="edit-listing-title">
+    <button class="modal-close" id="edit-listing-close" aria-label="Close">&times;</button>
+    <h3 id="edit-listing-title">Edit skill</h3>
+    <p>Changes go live right away.</p>
+    <form id="edit-listing-form">
+      <div class="field">
+        <label for="el-category">Category</label>
+        <input type="text" id="el-category" required list="category-options">
+      </div>
+      <div class="field">
+        <label for="el-location">Location (city / barangay)</label>
+        <input type="text" id="el-location" required>
+      </div>
+      <div class="field">
+        <label for="el-title">Skill title</label>
+        <input type="text" id="el-title" required>
+      </div>
+      <div class="field">
+        <label for="el-desc">Description</label>
+        <textarea id="el-desc" rows="4" required></textarea>
+      </div>
+      <div class="field">
+        <label for="el-rate">Rate</label>
+        <input type="text" id="el-rate" required placeholder="e.g. ₱500/hr or ₱1,500/job">
+      </div>
+      <button type="submit" class="submit-btn">Save changes</button>
+    </form>
+  </div>
+</div>
+
+<!-- FEEDBACK MODAL -->
+<div class="modal-backdrop" id="feedback-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="feedback-title">
+    <button class="modal-close" id="feedback-close" aria-label="Close">&times;</button>
+    <h3 id="feedback-title">Send feedback</h3>
+    <p>Found a problem or have an idea? It goes straight to the Handle.ph team.</p>
+    <form id="feedback-form">
+      <div class="field">
+        <label for="fb-kind">What is it about?</label>
+        <select id="fb-kind">
+          <option value="problem">Something is broken</option>
+          <option value="idea">Idea or request</option>
+          <option value="question">Question</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="fb-message">Your message</label>
+        <textarea id="fb-message" rows="4" required maxlength="1000" placeholder="What happened, or what would help?"></textarea>
+      </div>
+      <div class="field">
+        <label for="fb-rating">How easy is Handle.ph to use? (optional)</label>
+        <select id="fb-rating">
+          <option value="">Skip</option>
+          <option value="5">Very easy</option>
+          <option value="4">Easy</option>
+          <option value="3">Okay</option>
+          <option value="2">Hard</option>
+          <option value="1">Very hard</option>
+        </select>
+      </div>
+      <button type="submit" class="submit-btn">Send feedback</button>
+    </form>
+  </div>
+</div>
+
+<!-- PILOT SURVEY MODAL -->
+<div class="modal-backdrop" id="survey-backdrop" hidden>
+  <div class="modal" role="dialog" aria-labelledby="sv-title">
+    <button class="modal-close" id="survey-close" aria-label="Skip">&times;</button>
+    <h3 id="sv-title">Quick question</h3>
+    <p id="sv-q"></p>
+    <div class="sv-options" id="sv-options"></div>
+    <input type="text" id="sv-comment" maxlength="300" placeholder="Anything else? (optional)">
+    <div class="sv-actions">
+      <button type="button" class="submit-btn" id="sv-send" disabled>Send</button>
+      <button type="button" class="link-btn" id="sv-skip">Skip</button>
+    </div>
+  </div>
+</div>
+
+<!-- FEEDBACK BUTTON + INSTALL BANNER -->
+<button type="button" class="fab-feedback signed-in-only" id="feedback-fab" aria-label="Send feedback">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+  <span>Feedback</span>
+</button>
+
+<div class="install-banner" id="install-banner" hidden>
+  <span>Install Handle.ph on your phone for faster access.</span>
+  <button type="button" class="job-btn" id="install-banner-btn">Install</button>
+  <button type="button" class="install-x" id="install-banner-x" aria-label="Dismiss">&times;</button>
+</div>
+
 <footer class="site-footer">
   <div class="wrap">
-    <p>Handle.ph — a student pilot in support of UN SDG 8: Decent Work and Economic Growth.<br><a href="privacy.html" style="color:#C7CEFA;">Privacy Policy</a> · <a href="terms.html" style="color:#C7CEFA;">Terms of Use</a></p>
+    <p>Handle.ph — a student pilot in support of UN SDG 8: Decent Work and Economic Growth.<br><a href="privacy.html" style="color:#C7CEFA;">Privacy Policy</a> · <a href="terms.html" style="color:#C7CEFA;">Terms of Use</a><br><button type="button" class="link-btn footer-install" id="install-btn" hidden>Install the app</button><span class="ios-hint" id="ios-install-hint" hidden>On iPhone: tap Share, then Add to Home Screen.</span></p>
   </div>
 </footer>
 
@@ -407,6 +525,7 @@
   <button class="bn-item role-worker-only" data-nav="browse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Browse</span></button>
 </nav>
 
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

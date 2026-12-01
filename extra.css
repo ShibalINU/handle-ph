@@ -65,3 +65,100 @@ body.signed-in #consent-note{display:none;}
 .modal .review-box{flex-direction:row; flex-wrap:wrap; align-items:center; gap:8px;}
 .modal .review-box[hidden]{display:none;}
 .chat-input-row input{min-width:0;}
+
+/* ================= Batch 1 ================= */
+
+/* Worker onboarding checklist */
+.checklist{
+  background:#fff; border:1px solid var(--line); border-radius:var(--radius-md);
+  box-shadow:var(--shadow-card); padding:18px 18px 8px; margin-bottom:28px; text-align:left;
+}
+.checklist[hidden]{display:none;}
+.checklist h3{font-size:1.05rem; margin-bottom:4px;}
+.checklist-sub{color:var(--ink-muted); font-size:.85rem;}
+.checklist-bar{height:8px; background:#E8EBFA; border-radius:999px; overflow:hidden; margin:12px 0 8px;}
+.checklist-bar span{display:block; height:100%; background:var(--blue-bright); border-radius:999px; transition:width .5s var(--ease-apple);}
+.check-item{display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--line);}
+.check-dot{
+  width:24px; height:24px; border-radius:50%; border:2px solid var(--line); flex-shrink:0;
+  display:flex; align-items:center; justify-content:center; font-size:.78rem; font-weight:700; color:#fff;
+}
+.check-item.is-done .check-dot{background:#1E9E5A; border-color:#1E9E5A;}
+.check-item.is-done .check-text strong{color:var(--ink-muted); text-decoration:line-through;}
+.check-text{flex:1; min-width:0;}
+.check-text strong{display:block; font-size:.92rem;}
+.check-text small{color:var(--ink-muted); font-size:.8rem; line-height:1.4;}
+.check-btn{
+  background:var(--blue-bright); color:#fff; border:none; border-radius:999px; flex-shrink:0;
+  padding:8px 14px; font-size:.8rem; font-weight:600; min-height:36px;
+}
+.check-btn:active{transform:scale(.95);}
+
+/* My listings (worker) */
+.my-listing{
+  background:#fff; border:1px solid var(--line); border-radius:var(--radius-md);
+  box-shadow:var(--shadow-card); padding:14px 16px; margin-bottom:10px; text-align:left;
+}
+.my-listing.is-paused{opacity:.78;}
+.my-listing-top{display:flex; justify-content:space-between; gap:10px; align-items:flex-start;}
+.my-listing h4{font-size:.95rem; margin-bottom:3px;}
+.my-listing p{font-size:.82rem; color:var(--ink-muted); line-height:1.4;}
+.listing-state{font-size:.68rem; font-weight:700; padding:3px 10px; border-radius:999px; flex-shrink:0;}
+.listing-state.is-live{background:#E3F6EC; color:#1E9E5A;}
+.listing-state.is-off{background:#F1F1F5; color:#8A8FB0;}
+.my-listing-actions{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;}
+.job-btn.danger{color:#D64545; border-color:#F3C7C7;}
+
+/* Floating feedback button */
+.fab-feedback{
+  position:fixed; right:16px; bottom:16px; z-index:58;
+  align-items:center; gap:8px; background:var(--navy-deep); color:#fff; border:none;
+  border-radius:999px; padding:11px 16px; font-size:.85rem; font-weight:600;
+  box-shadow:0 8px 22px rgba(10,15,44,.35);
+  transition:transform .25s var(--ease-apple), background .25s var(--ease-apple);
+}
+.fab-feedback svg{width:18px; height:18px;}
+.fab-feedback:hover{background:var(--blue-bright);}
+.fab-feedback:active{transform:scale(.95);}
+
+/* Pilot survey */
+.sv-options{display:flex; gap:10px; margin-bottom:14px;}
+.sv-opt{
+  flex:1; border:2px solid var(--line); background:#fff; color:var(--ink);
+  border-radius:var(--radius-md); padding:14px 8px; font-size:.95rem; font-weight:600; min-height:52px;
+  transition:border-color .2s var(--ease-apple), background .2s var(--ease-apple), transform .15s var(--ease-apple);
+}
+.sv-opt:active{transform:scale(.96);}
+.sv-opt.is-selected{border-color:var(--blue-bright); background:#EAF0FF; color:var(--blue-bright);}
+.modal #sv-comment{
+  width:100%; border:1px solid var(--line); border-radius:var(--radius-md);
+  padding:12px 14px; font-size:.92rem; margin-bottom:16px;
+}
+.sv-actions{display:flex; align-items:center; gap:14px;}
+.submit-btn:disabled{opacity:.45; box-shadow:none; cursor:not-allowed; transform:none;}
+
+/* Toast */
+.toast{
+  position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:300;
+  background:var(--navy-deep); color:#fff; font-size:.88rem; font-weight:500;
+  padding:12px 20px; border-radius:999px; max-width:90vw; text-align:center;
+  box-shadow:0 12px 30px rgba(10,15,44,.35); animation:toastIn .35s var(--ease-apple);
+}
+.toast.is-out{opacity:0; transition:opacity .4s ease;}
+@keyframes toastIn{from{opacity:0; transform:translate(-50%,12px);} to{opacity:1; transform:translate(-50%,0);}}
+
+/* Install banner + footer link */
+.install-banner{
+  position:fixed; left:16px; bottom:16px; z-index:59; max-width:380px;
+  display:flex; align-items:center; gap:10px; background:var(--navy-deep); color:#E4E8FF;
+  border:1px solid rgba(255,255,255,.14); border-radius:var(--radius-md);
+  padding:12px 12px 12px 16px; font-size:.85rem; box-shadow:0 14px 34px rgba(10,15,44,.4);
+}
+.install-banner[hidden]{display:none;}
+.install-banner span{flex:1; line-height:1.4;}
+.install-x{background:none; border:none; color:#9FA8DA; font-size:1.4rem; line-height:1; padding:4px 8px;}
+.footer-install{color:var(--blue-glow); margin-top:8px; padding:6px 0;}
+.ios-hint{display:inline-block; margin-top:8px; font-size:.82rem; color:#C7CEFA;}
+
+/* Header feedback icon: phones only (desktop uses the floating button) */
+.fb-top{display:none;}
