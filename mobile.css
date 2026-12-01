@@ -33,8 +33,9 @@ body.modal-open{overflow:hidden;}
   .header-row{flex-wrap:nowrap; gap:10px; padding:10px 16px;}
   .logo{font-size:1.15rem;}
   .main-nav{display:none;}
-  .account-badge{margin-left:auto;}
-  .account-badge span{display:none;}
+  .bell-btn{margin-left:auto;}
+  .account-badge #account-name{display:none;}
+  #signout-btn{display:none;}
   .account-avatar{width:32px; height:32px;}
   .nav-cta{padding:8px 14px; font-size:.82rem; min-height:36px;}
 
@@ -200,4 +201,16 @@ body.modal-open{overflow:hidden;}
   .check-item{gap:10px;}
   .check-btn{padding:8px 12px;}
   .my-listing-actions .job-btn{flex:1; min-height:40px;}
+}
+
+/* ---------- Batch 2 on phones ---------- */
+@media (max-width:760px){
+  #view-myjobs, #view-postjob, #view-jobboard{padding:28px 0 32px;}
+  #view-myjobs > .wrap > .submit-btn{width:100%;}
+  .job-item{padding:14px;}
+  .job-item-actions .job-btn{min-height:40px;}
+  .card-actions{flex-direction:column; width:100%; max-width:132px;}
+  .listing-foot{align-items:flex-end;}
+  .jc-body{max-height:34vh;}
+  .notif-sheet{max-height:86dvh;}
 }

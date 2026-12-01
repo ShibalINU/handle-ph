@@ -31,6 +31,9 @@
   let bootedUserId = null;
   let lastResultCount = 0;
   let currentView = "login";
+  let notifs = [], notifChannel = null;
+  let pjFromAI = false;
+  const openJobIds = new Set();
 
   // ---------- HELPERS ----------
   function escapeHtml(str) {
@@ -68,7 +71,7 @@
   }
 
   // ---------- ROLE / NAVIGATION ----------
-  const views = ["login", "home", "browse", "post", "requests", "worker-profile", "assistant"];
+  const views = ["login", "home", "browse", "post", "requests", "worker-profile", "assistant", "myjobs", "postjob", "jobboard"];
 
   function currentRole() { return myProfile ? myProfile.role : null; }
 
@@ -81,8 +84,8 @@
 
   function showView(name) {
     const role = currentRole();
-    const workerOnly = ["worker-profile", "post"];
-    const customerOnly = ["home", "assistant"];
+    const workerOnly = ["worker-profile", "post", "jobboard"];
+    const customerOnly = ["home", "assistant", "myjobs", "postjob"];
     if (!currentAccount || !role) name = "login";
     else {
       if (workerOnly.includes(name) && role !== "worker") name = "browse";
@@ -109,6 +112,10 @@
     if (name === "requests") renderRequests();
     if (name === "worker-profile") renderWorkerProfile();
     if (name === "post") { loadListings().then(populateCategoryDatalist); prefillPhone(); }
+    if (name !== "postjob") pjFromAI = false;
+    if (name === "myjobs") renderMyJobs();
+    if (name === "postjob") loadListings().then(populateCategoryDatalist);
+    if (name === "jobboard") renderJobBoard();
   }
 
   document.querySelectorAll("[data-nav]").forEach(el => {
@@ -133,19 +140,24 @@
     c.innerHTML = html;
   }
 
+  async function googleSignIn() {
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: window.location.origin + window.location.pathname,
+        queryParams: { prompt: "select_account" }   // always let the person pick which Gmail to use
+      }
+    });
+    if (error) alert("Sign-in failed: " + errText(error));
+  }
+
   function initLoginUI() {
     if (!CONFIGURED) {
       setLoginMessage('<div class="config-warning"><b>Setup needed.</b> Open config.js and paste your Supabase Project URL and publishable key. Also check that config.js was uploaded next to index.html and that the Supabase script loaded (no ad blocker, and you are online).</div>');
       return false;
     }
     setLoginMessage('<button type="button" class="ai-btn" id="google-btn">Continue with Google</button>');
-    $("google-btn").onclick = async function () {
-      const { error } = await sb.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: window.location.origin + window.location.pathname }
-      });
-      if (error) alert("Sign-in failed: " + errText(error));
-    };
+    $("google-btn").onclick = googleSignIn;
     return true;
   }
 
@@ -164,6 +176,7 @@
     if (!session) {
       currentAccount = null; myProfile = null; bootedUserId = null;
       listings = []; closeChatModal();
+      unsubscribeNotifications(); notifs = []; updateBell();
       $("login-heading").textContent = "Sign in to continue";
       $("login-subtext").textContent = "Sign in with your Google account. Your role and profile are saved to your account.";
       $("role-picker").hidden = true;
@@ -194,10 +207,14 @@
 
   function updateAccountBadge() {
     if (!currentAccount) return;
-    $("account-name").textContent = (myProfile && myProfile.name) || currentAccount.name;
+    const name = (myProfile && myProfile.name) || currentAccount.name;
+    $("account-name").textContent = name;
+    $("account-initials").textContent = initials(name);
     const avatar = $("account-avatar");
-    if (currentAccount.picture) { avatar.src = currentAccount.picture; avatar.hidden = false; }
-    else avatar.hidden = true;
+    avatar.referrerPolicy = "no-referrer";
+    avatar.onerror = () => { avatar.hidden = true; $("account-initials").hidden = false; };
+    if (currentAccount.picture) { avatar.src = currentAccount.picture; avatar.hidden = false; $("account-initials").hidden = true; }
+    else { avatar.hidden = true; $("account-initials").hidden = false; }
   }
 
   function onSignedIn() {
@@ -208,6 +225,8 @@
       $("role-picker").hidden = true;
       $("role-picker-prompt").hidden = true;
       track("signed_in", { role: role });
+      loadNotifications();
+      subscribeNotifications();
       showView(homeFor(role));
     } else {
       const first = String((myProfile && myProfile.name) || currentAccount.name).split(" ")[0];
@@ -373,14 +392,21 @@
         <p class="listing-desc">${escapeHtml(l.desc)}</p>
         <div class="listing-foot">
           <span class="listing-rate">${escapeHtml(l.rate)}</span>
-          ${isCustomer ? `<button class="contact-btn" data-id="${escapeHtml(l.id)}">Chat now</button>` : ""}
+          ${isCustomer
+            ? (l.ownerId === currentAccount.id
+                ? '<span class="own-tag">Your listing</span>'
+                : `<div class="card-actions"><button class="contact-btn ghost-btn" data-book="${escapeHtml(l.id)}">Book</button><button class="contact-btn" data-id="${escapeHtml(l.id)}">Chat</button></div>`)
+            : ""}
         </div>
       `;
       grid.appendChild(card);
     });
 
-    grid.querySelectorAll(".contact-btn").forEach(btn => {
+    grid.querySelectorAll("[data-id].contact-btn").forEach(btn => {
       btn.addEventListener("click", () => openChat(btn.getAttribute("data-id"), "browse"));
+    });
+    grid.querySelectorAll("[data-book]").forEach(btn => {
+      btn.addEventListener("click", () => openBooking(btn.getAttribute("data-book")));
     });
   }
 
@@ -491,6 +517,7 @@
     (sv.data || []).forEach(x => surveyDone.add(t.id + ":" + x.kind));
 
     renderJobBar();
+    renderJobCard();
 
     const { data: msgs, error: mErr } = await sb.from("messages").select("*").eq("thread_id", t.id).order("created_at", { ascending: true });
     if (mErr) console.error(mErr);
@@ -501,7 +528,7 @@
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "thread_id=eq." + t.id },
         payload => { addMessage(payload.new); scrollChat(); })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "threads", filter: "id=eq." + t.id },
-        payload => { if (chat.thread) { chat.thread.job_status = payload.new.job_status; renderJobBar(); } })
+        payload => { if (chat.thread) { Object.assign(chat.thread, payload.new); renderJobBar(); renderJobCard(); } })
       .subscribe();
 
     $("c-message").focus();
@@ -608,13 +635,19 @@
   async function setJobStatus(status) {
     const t = chat.thread;
     if (!t) return;
+    if (status === "agreed" && !(t.price_value > 0)) {
+      toast("Add the agreed price first");
+      openTerms();
+      return;
+    }
     if (status === "cancelled" && !confirm("Cancel this job?")) return;
     const { error } = await sb.from("threads").update({ job_status: status }).eq("id", t.id);
     if (error) { alert("Couldn't update the job: " + errText(error)); return; }
     t.job_status = status;
     await sendMessage(STATUS_NOTE[status], "system");
-    track("job_" + status, { thread_id: t.id, listing_id: t.listing_id, source: t.source });
+    track("job_" + status, { thread_id: t.id, listing_id: t.listing_id, job_id: t.job_id, source: t.source, price_value: t.price_value });
     renderJobBar();
+    renderJobCard();
   }
 
   async function reportThread() {
@@ -656,6 +689,7 @@
 
     const { data, error } = await sb.from("threads")
       .select("id, listing_title, job_status, customer_id, worker_id, created_at, customer:profiles!threads_customer_id_fkey(name), worker:profiles!threads_worker_id_fkey(name), messages(body, created_at, sender_id, kind)")
+      .eq(role === "worker" ? "worker_id" : "customer_id", currentAccount.id)
       .order("created_at", { ascending: false });
     if (error) { console.error(error); return; }
 
@@ -1138,8 +1172,9 @@
       (top.map(t => '<div class="ai-match" data-id="' + escapeHtml(t.l.id) + '"><h4>' + escapeHtml(t.l.name) + '</h4><p class="ai-muted">' + escapeHtml(t.l.title) + " · " + escapeHtml(t.l.location) + " · " + escapeHtml(t.l.rate) + '</p><div class="ai-chips">' +
         t.why.map(w => "<span>" + escapeHtml(w) + "</span>").join("") + '</div><button class="ai-btn ghost" type="button" data-pick="' + escapeHtml(t.l.id) + '">Choose</button></div>').join("") ||
         '<p class="ai-muted">No workers are listed for this service yet. We have noted this request. Try Browse skills, or pick a different service above.</p>') +
-      '</div><div id="ai-draft"></div>';
+      '</div><div class="ai-actions ai-gap"><button class="ai-btn ghost" id="ai-postjob" type="button">Not sure who to pick? Post this as a job instead</button></div><div id="ai-draft"></div>';
     $("ai-out").querySelectorAll("[data-pick]").forEach(b => { b.onclick = () => aiDraft(b.getAttribute("data-pick")); });
+    $("ai-postjob").onclick = prefillJobFromAI;
   }
 
   function aiDraft(id) {
@@ -1352,6 +1387,584 @@
 
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+  }
+
+  // ======================================================================
+  // BATCH 2: account menu + mode switching, jobs, offers, notifications,
+  //          booking, job details card, payment tracking
+  // ======================================================================
+  function fmtDate(d) {
+    if (!d) return "";
+    const p = String(d).split("-");
+    if (p.length !== 3) return String(d);
+    return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+  }
+  function fmtTime(t) {
+    if (!t) return "";
+    const m = String(t).match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return String(t);
+    let h = +m[1];
+    const ap = h >= 12 ? "PM" : "AM";
+    h = h % 12 || 12;
+    return h + ":" + m[2] + " " + ap;
+  }
+  function whenText(date, time) { return [fmtDate(date), fmtTime(time)].filter(Boolean).join(", "); }
+  function peso(n) { return n == null || n === "" ? "" : "₱" + Number(n).toLocaleString("en-PH"); }
+  function firstName(n) { return String(n || "").split(" ")[0] || "Someone"; }
+  function timeAgo(iso) {
+    const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.round(s / 60) + "m ago";
+    if (s < 86400) return Math.round(s / 3600) + "h ago";
+    return Math.round(s / 86400) + "d ago";
+  }
+  function hideEl(id) { $(id).hidden = true; }
+  function bindSheet(backdropId, closeId) {
+    $(closeId).addEventListener("click", () => hideEl(backdropId));
+    $(backdropId).addEventListener("click", (e) => { if (e.target.id === backdropId) hideEl(backdropId); });
+  }
+
+  // ---------- ACCOUNT MENU: switch mode, switch Google account, sign out ----------
+  function openAccountMenu() {
+    if (!currentAccount) return;
+    const name = (myProfile && myProfile.name) || currentAccount.name;
+    const role = currentRole();
+    $("acct-name").textContent = name;
+    $("acct-email").textContent = currentAccount.email || "";
+    $("acct-avatar").innerHTML = currentAccount.picture
+      ? '<img src="' + escapeHtml(currentAccount.picture) + '" alt="" referrerpolicy="no-referrer">'
+      : escapeHtml(initials(name));
+    $("acct-mode").textContent = role === "worker" ? "Worker mode" : role === "customer" ? "Customer mode" : "Choose a mode";
+    $("acct-switch-mode").hidden = !role;
+    if (role) {
+      const other = role === "worker" ? "customer" : "worker";
+      $("acct-switch-title").textContent = "Switch to " + (other === "worker" ? "Worker" : "Customer") + " mode";
+      $("acct-switch-sub").textContent = other === "worker" ? "Offer your skills and find jobs" : "Find workers and post jobs";
+    }
+    $("account-backdrop").hidden = false;
+  }
+
+  async function switchMode(role) {
+    if (!currentAccount || !myProfile || role === currentRole()) return;
+    closeChatModal();
+    const { data, error } = await sb.from("profiles").update({ role: role }).eq("id", currentAccount.id).select().single();
+    if (error) { alert("Couldn't switch modes: " + errText(error)); return; }
+    myProfile = data;
+    $("account-backdrop").hidden = true;
+    applyRoleToBody();
+    updateAccountBadge();
+    track("mode_switched", { to: role });
+    showView(homeFor(role));
+    toast(role === "worker" ? "Worker mode: offer your skills and find jobs" : "Customer mode: find workers and post jobs");
+  }
+
+  $("account-badge").addEventListener("click", openAccountMenu);
+  bindSheet("account-backdrop", "account-close");
+  $("acct-switch-mode").addEventListener("click", () => switchMode(currentRole() === "worker" ? "customer" : "worker"));
+  $("acct-switch-google").addEventListener("click", async () => {
+    $("account-backdrop").hidden = true;
+    track("switch_google_account", {});
+    await sb.auth.signOut();
+    await handleSession(null);
+    googleSignIn();
+  });
+  $("acct-signout").addEventListener("click", () => { $("account-backdrop").hidden = true; $("signout-btn").click(); });
+
+  // ---------- NOTIFICATIONS (the bell) ----------
+  async function loadNotifications() {
+    if (!currentAccount) return;
+    const { data } = await sb.from("notifications").select("*")
+      .eq("user_id", currentAccount.id).order("created_at", { ascending: false }).limit(30);
+    notifs = data || [];
+    updateBell();
+  }
+  function updateBell() {
+    const n = notifs.filter(x => !x.read_at).length;
+    const c = $("bell-count");
+    c.textContent = n > 9 ? "9+" : String(n);
+    c.hidden = n === 0;
+  }
+  function unsubscribeNotifications() {
+    if (notifChannel) { sb.removeChannel(notifChannel); notifChannel = null; }
+  }
+  function subscribeNotifications() {
+    unsubscribeNotifications();
+    if (!currentAccount) return;
+    notifChannel = sb.channel("notif-" + currentAccount.id)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: "user_id=eq." + currentAccount.id },
+        payload => {
+          notifs.unshift(payload.new);
+          updateBell();
+          toast(payload.new.title + (payload.new.body ? ": " + payload.new.body : ""));
+          if (currentView === "myjobs") renderMyJobs();
+          if (currentView === "requests") renderRequests();
+        })
+      .subscribe();
+  }
+
+  function renderNotifs() {
+    const list = $("notif-list");
+    list.innerHTML = "";
+    $("notif-empty").hidden = notifs.length !== 0;
+    notifs.forEach(n => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "notif-item" + (n.read_at ? "" : " is-unread");
+      b.innerHTML = '<div class="notif-top"><strong>' + escapeHtml(n.title) + '</strong><small>' + escapeHtml(timeAgo(n.created_at)) + "</small></div>" +
+        (n.body ? "<p>" + escapeHtml(n.body) + "</p>" : "");
+      b.addEventListener("click", () => handleNotif(n));
+      list.appendChild(b);
+    });
+  }
+
+  async function openNotifs() {
+    renderNotifs();
+    $("notif-backdrop").hidden = false;
+    const unread = notifs.filter(x => !x.read_at);
+    if (unread.length) {
+      const now = new Date().toISOString();
+      const res = await sb.from("notifications").update({ read_at: now }).in("id", unread.map(x => x.id));
+      if (!res.error) { unread.forEach(x => { x.read_at = now; }); updateBell(); }
+    }
+  }
+
+  async function handleNotif(n) {
+    $("notif-backdrop").hidden = true;
+    track("notification_opened", { kind: n.kind });
+    const d = n.data || {};
+    if (n.kind === "offer_received") {
+      if (currentRole() !== "customer") await switchMode("customer");
+      if (d.job_id) openJobIds.add(d.job_id);
+      showView("myjobs");
+    } else if (d.thread_id) {
+      openThread(d.thread_id);
+    }
+  }
+  $("bell-btn").addEventListener("click", openNotifs);
+  bindSheet("notif-backdrop", "notif-close");
+
+  // ---------- CUSTOMER: post a job ----------
+  $("postjob-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!currentAccount || currentRole() !== "customer") return;
+    const budget = $("pj-budget").value.trim();
+    const row = {
+      customer_id: currentAccount.id,
+      category: normalizeCategory($("pj-category").value.trim()),
+      title: $("pj-title").value.trim(),
+      details: $("pj-details").value.trim(),
+      location: $("pj-location").value.trim(),
+      pref_date: $("pj-date").value || null,
+      pref_time: $("pj-time").value,
+      budget_text: budget || null,
+      budget_value: budget ? aiNum(budget) : null,
+      urgency: $("pj-urgency").value,
+      source: pjFromAI ? "ai_match" : "form"
+    };
+    const btn = $("postjob-submit");
+    btn.disabled = true;
+    const { data, error } = await sb.from("jobs").insert(row).select().single();
+    btn.disabled = false;
+    if (error) { alert("Couldn't post your job: " + errText(error)); return; }
+    track("job_posted", { category: row.category, location: row.location, urgency: row.urgency, source: row.source, budget_value: row.budget_value });
+    $("postjob-form").reset();
+    pjFromAI = false;
+    if (data) openJobIds.add(data.id);
+    toast("Job posted. We'll notify you when workers respond.");
+    showView("myjobs");
+  });
+
+  function prefillJobFromAI() {
+    showView("postjob");
+    $("pj-category").value = ai.cat || "";
+    $("pj-location").value = ai.area || "";
+    $("pj-details").value = ai.text + (ai.answer ? " " + ai.q + " " + ai.answer + "." : "");
+    $("pj-urgency").value = ai.urg || "flexible";
+    $("pj-title").value = ai.cat ? ai.cat + " help needed" : "";
+    pjFromAI = true;
+    track("ai_post_job_clicked", { category: ai.cat, area: ai.area });
+  }
+
+  // ---------- CUSTOMER: my jobs and the offers on them ----------
+  const JOB_STATUS = { open: "Open", assigned: "Hired", completed: "Completed", closed: "Closed" };
+
+  async function renderMyJobs() {
+    if (!currentAccount) return;
+    await loadListings();   // also refreshes worker ratings
+    const { data: jobs, error } = await sb.from("jobs").select("*")
+      .eq("customer_id", currentAccount.id).order("created_at", { ascending: false });
+    if (error) { console.error(error); return; }
+    const rows = jobs || [];
+    let offers = [];
+    if (rows.length) {
+      const r = await sb.from("job_offers")
+        .select("*, worker:profiles!job_offers_worker_id_fkey(name)")
+        .in("job_id", rows.map(j => j.id)).order("created_at", { ascending: true });
+      offers = r.data || [];
+    }
+
+    const box = $("myjobs-list");
+    box.innerHTML = "";
+    $("myjobs-empty").hidden = rows.length !== 0;
+
+    rows.forEach(j => {
+      const mine = offers.filter(o => o.job_id === j.id);
+      const meta = [j.category, j.location].filter(Boolean).join(" · ");
+      const wh = whenText(j.pref_date, j.pref_time);
+      const card = document.createElement("div");
+      card.className = "job-item";
+      card.innerHTML = `
+        <div class="job-item-top">
+          <div>
+            <h4>${escapeHtml(j.title)}</h4>
+            <p>${escapeHtml(meta)}</p>
+            ${wh ? `<p>${escapeHtml(wh)}</p>` : ""}
+            ${j.budget_text ? `<p>Budget: ${escapeHtml(j.budget_text)}</p>` : ""}
+          </div>
+          <span class="listing-state ${j.status === "open" || j.status === "assigned" ? "is-live" : "is-off"}">${JOB_STATUS[j.status] || j.status}</span>
+        </div>
+        <div class="job-item-actions">
+          <button type="button" class="job-btn" data-act="offers">${mine.length} offer${mine.length === 1 ? "" : "s"}</button>
+          ${j.status === "open" ? '<button type="button" class="job-btn ghost" data-act="close">Close job</button>' : ""}
+          ${j.status === "closed" ? '<button type="button" class="job-btn ghost" data-act="reopen">Reopen</button>' : ""}
+        </div>
+        <div class="offers-panel"${openJobIds.has(j.id) ? "" : " hidden"}></div>`;
+
+      const panel = card.querySelector(".offers-panel");
+      if (!mine.length) {
+        panel.innerHTML = '<p class="offer-empty">No offers yet. We\'ll notify you when a worker is interested.</p>';
+      }
+      mine.forEach(o => {
+        const rm = ratingMap[o.worker_id];
+        const rating = rm ? "★ " + (rm.sum / rm.n).toFixed(1) + " (" + rm.n + ")" : "New on Handle.ph";
+        const row = document.createElement("div");
+        row.className = "offer-row" + (o.status === "accepted" ? " is-accepted" : "");
+        row.innerHTML = `
+          <div class="offer-top"><strong>${escapeHtml((o.worker && o.worker.name) || "Worker")}</strong><span class="offer-rate">${escapeHtml(o.rate_text)}</span></div>
+          <p class="offer-meta">${escapeHtml(rating)}${o.status === "accepted" ? " · Hired" : ""}${o.status === "cancelled" ? " · Cancelled" : ""}</p>
+          ${o.message ? `<p class="offer-msg">${escapeHtml(o.message)}</p>` : ""}
+          <button type="button" class="job-btn">${o.status === "accepted" ? "Open chat" : "Chat"}</button>`;
+        row.querySelector("button").onclick = () => startJobChat(o);
+        panel.appendChild(row);
+      });
+
+      card.querySelector('[data-act="offers"]').onclick = () => {
+        panel.hidden = !panel.hidden;
+        if (panel.hidden) openJobIds.delete(j.id); else openJobIds.add(j.id);
+      };
+      const closeBtn = card.querySelector('[data-act="close"]');
+      if (closeBtn) closeBtn.onclick = () => setJobOpen(j, "closed");
+      const reopenBtn = card.querySelector('[data-act="reopen"]');
+      if (reopenBtn) reopenBtn.onclick = () => setJobOpen(j, "open");
+      box.appendChild(card);
+    });
+  }
+
+  async function setJobOpen(j, status) {
+    const { error } = await sb.from("jobs").update({ status: status }).eq("id", j.id).eq("customer_id", currentAccount.id);
+    if (error) { alert("Couldn't update the job: " + errText(error)); return; }
+    track(status === "closed" ? "job_closed" : "job_reopened", { category: j.category });
+    toast(status === "closed" ? "Job closed. Workers can't see it anymore." : "Job is open again");
+    renderMyJobs();
+  }
+
+  async function startJobChat(o) {
+    let { data: th } = await sb.from("threads").select("id").eq("offer_id", o.id).maybeSingle();
+    if (!th) {
+      const r = await sb.from("threads").insert({ offer_id: o.id, source: "job" }).select("id").single();
+      if (r.error) { alert("Couldn't start the chat: " + errText(r.error)); return; }
+      th = r.data;
+      track("chat_started", { source: "job", job_id: o.job_id, rate_value: o.rate_value });
+    }
+    await openThread(th.id);
+  }
+
+  // ---------- WORKER: job board, offers ----------
+  let boardTab = "open", boardJobs = [], offeredSet = new Set(), offerJob = null;
+
+  function setBoardTab(tab) {
+    boardTab = tab;
+    $("jb-tab-open").classList.toggle("is-active", tab === "open");
+    $("jb-tab-offers").classList.toggle("is-active", tab === "offers");
+    $("jb-filters").hidden = tab !== "open";
+    renderJobBoard();
+  }
+  $("jb-tab-open").addEventListener("click", () => setBoardTab("open"));
+  $("jb-tab-offers").addEventListener("click", () => setBoardTab("offers"));
+  ["jb-category", "jb-location"].forEach(id => $(id).addEventListener("input", drawBoard));
+
+  async function renderJobBoard() {
+    if (!currentAccount) return;
+    await loadListings();
+    if (boardTab === "offers") { await renderMyOffers(); return; }
+    const [jr, or] = await Promise.all([
+      sb.from("jobs").select("*, customer:profiles!jobs_customer_id_fkey(name)")
+        .eq("status", "open").neq("customer_id", currentAccount.id).order("created_at", { ascending: false }),
+      sb.from("job_offers").select("job_id").eq("worker_id", currentAccount.id)
+    ]);
+    if (jr.error) { console.error(jr.error); return; }
+    boardJobs = jr.data || [];
+    offeredSet = new Set((or.data || []).map(x => x.job_id));
+
+    const catSel = $("jb-category"), locSel = $("jb-location");
+    const cc = catSel.value, lc = locSel.value;
+    catSel.innerHTML = '<option value="">All types of work</option>';
+    [...new Set(boardJobs.map(j => j.category))].sort().forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; catSel.appendChild(o); });
+    locSel.innerHTML = '<option value="">All areas</option>';
+    [...new Set(boardJobs.map(j => j.location).filter(Boolean))].sort().forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; locSel.appendChild(o); });
+    catSel.value = cc; locSel.value = lc;
+    drawBoard();
+  }
+
+  function drawBoard() {
+    if (boardTab !== "open") return;
+    const cat = $("jb-category").value, loc = $("jb-location").value;
+    const myCats = new Set(listings.filter(l => l.ownerId === currentAccount.id).map(l => l.category.toLowerCase()));
+    const shown = boardJobs
+      .filter(j => (!cat || j.category === cat) && (!loc || j.location === loc))
+      .map(j => ({ j: j, match: myCats.has(j.category.toLowerCase()) }))
+      .sort((x, y) => (y.match ? 1 : 0) - (x.match ? 1 : 0));
+
+    const box = $("jobboard-list");
+    box.innerHTML = "";
+    const empty = $("jobboard-empty");
+    empty.textContent = "No open jobs right now. Check back soon, we'll notify you when customers post.";
+    empty.hidden = shown.length !== 0;
+
+    shown.forEach(({ j, match }) => {
+      const wh = whenText(j.pref_date, j.pref_time);
+      const offered = offeredSet.has(j.id);
+      const card = document.createElement("div");
+      card.className = "job-item";
+      card.innerHTML = `
+        <div class="job-item-top">
+          <div>
+            <h4>${escapeHtml(j.title)}</h4>
+            <p>${escapeHtml([j.category, j.location].filter(Boolean).join(" · "))}</p>
+            ${wh ? `<p>${escapeHtml(wh)}</p>` : ""}
+            ${j.budget_text ? `<p>Budget: ${escapeHtml(j.budget_text)}</p>` : ""}
+          </div>
+          ${j.urgency === "urgent" ? '<span class="listing-state is-urgent">Urgent</span>' : (match ? '<span class="listing-state is-live">Matches you</span>' : "")}
+        </div>
+        <p class="job-details">${escapeHtml(j.details || "")}</p>
+        <p class="job-by">Posted ${escapeHtml(timeAgo(j.created_at))} by ${escapeHtml(firstName(j.customer && j.customer.name))}</p>
+        <div class="job-item-actions">
+          <button type="button" class="job-btn"${offered ? " disabled" : ""}>${offered ? "Offer sent" : "I'm interested"}</button>
+        </div>`;
+      if (!offered) card.querySelector("button").onclick = () => openOffer(j);
+      box.appendChild(card);
+    });
+  }
+
+  async function renderMyOffers() {
+    const { data, error } = await sb.from("job_offers")
+      .select("*, job:jobs(title, category, location, status)")
+      .eq("worker_id", currentAccount.id).order("created_at", { ascending: false });
+    if (error) { console.error(error); return; }
+    const rows = data || [];
+    let threadByOffer = {};
+    if (rows.length) {
+      const tr = await sb.from("threads").select("id, offer_id").in("offer_id", rows.map(o => o.id));
+      (tr.data || []).forEach(t => { threadByOffer[t.offer_id] = t.id; });
+    }
+    const box = $("jobboard-list");
+    box.innerHTML = "";
+    const empty = $("jobboard-empty");
+    empty.textContent = "You haven't sent any offers yet. Open the jobs tab and tap \"I'm interested\".";
+    empty.hidden = rows.length !== 0;
+    const LABEL = { pending: "Waiting", accepted: "Hired", cancelled: "Cancelled" };
+    rows.forEach(o => {
+      const j = o.job || {};
+      const card = document.createElement("div");
+      card.className = "job-item";
+      card.innerHTML = `
+        <div class="job-item-top">
+          <div>
+            <h4>${escapeHtml(j.title || "Job")}</h4>
+            <p>${escapeHtml([j.category, j.location].filter(Boolean).join(" · "))}</p>
+            <p>Your offer: ${escapeHtml(o.rate_text)}</p>
+          </div>
+          <span class="listing-state ${o.status === "accepted" ? "is-live" : "is-off"}">${LABEL[o.status] || o.status}</span>
+        </div>
+        ${threadByOffer[o.id] ? '<div class="job-item-actions"><button type="button" class="job-btn">Open chat</button></div>' : ""}`;
+      const b = card.querySelector("button");
+      if (b) b.onclick = () => openThread(threadByOffer[o.id]);
+      box.appendChild(card);
+    });
+  }
+
+  function openOffer(j) {
+    offerJob = j;
+    $("of-job").textContent = j.title + " · " + [j.category, j.location].filter(Boolean).join(" · ") + (j.budget_text ? " · Budget " + j.budget_text : "");
+    const mineSame = listings.find(l => l.ownerId === currentAccount.id && l.category.toLowerCase() === j.category.toLowerCase());
+    $("of-rate").value = mineSame ? mineSame.rate : "";
+    $("of-message").value = "";
+    $("offer-backdrop").hidden = false;
+  }
+  bindSheet("offer-backdrop", "offer-close");
+  $("offer-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!offerJob) return;
+    const rate = $("of-rate").value.trim();
+    const { error } = await sb.from("job_offers").insert({
+      job_id: offerJob.id, rate_text: rate, rate_value: aiNum(rate), message: $("of-message").value.trim() || null
+    });
+    if (error && error.code !== "23505") { alert("Couldn't send your offer: " + errText(error)); return; }
+    track("offer_sent", { job_id: offerJob.id, category: offerJob.category, location: offerJob.location, rate_value: aiNum(rate), budget_value: offerJob.budget_value });
+    $("offer-backdrop").hidden = true;
+    toast("Offer sent. The customer was notified.");
+    offerJob = null;
+    renderJobBoard();
+  });
+
+  // ---------- CUSTOMER: booking request from a listing ----------
+  let bookingListing = null;
+  function openBooking(listingId) {
+    const l = listings.find(x => x.id === listingId);
+    if (!l) { alert("That listing is no longer available."); return; }
+    bookingListing = l;
+    $("booking-form").reset();
+    $("bk-who").textContent = "With " + l.name + " · " + l.title + " · " + l.rate;
+    $("bk-date").min = new Date().toISOString().slice(0, 10);
+    $("booking-backdrop").hidden = false;
+  }
+  bindSheet("booking-backdrop", "booking-close");
+  $("booking-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const l = bookingListing;
+    if (!l) return;
+    const date = $("bk-date").value, time = $("bk-time").value || null;
+    const address = $("bk-address").value.trim(), notes = $("bk-notes").value.trim();
+    $("booking-backdrop").hidden = true;
+    await openChat(l.id, "booking");
+    const t = chat.thread;
+    if (!t) return;
+    if (t.job_status === "chatting") {
+      const { data, error } = await sb.from("threads")
+        .update({ sched_date: date || null, sched_time: time, address: address, scope: notes })
+        .eq("id", t.id).select().single();
+      if (!error && data) { Object.assign(t, data); renderJobCard(); }
+    }
+    await sendMessage("Booking request for " + whenText(date, time) + ". " + notes);
+    track("booking_requested", { listing_id: l.id, category: l.category, location: l.location });
+  });
+
+  // ---------- CHAT: job details card ----------
+  const METHOD_LABEL = { gcash: "GCash", maya: "Maya", cash: "Cash", bank: "Bank transfer", other: "Other" };
+
+  function renderJobCard() {
+    const t = chat.thread, el = $("job-card");
+    if (!t) { el.hidden = true; return; }
+    const me = currentAccount.id;
+    const canEdit = t.job_status === "chatting" || t.job_status === "agreed";
+    const when = whenText(t.sched_date, t.sched_time);
+    const summary = (t.price_text || "Price not set") + " · " + (when || "No date yet");
+    const row = (label, value) => '<div class="jc-row"><span>' + label + "</span><span>" + escapeHtml(value || "Not set") + "</span></div>";
+
+    let pay = "";
+    if (t.job_status === "agreed" || t.job_status === "completed") {
+      if (t.pay_status === "unpaid") {
+        pay = '<button type="button" class="job-btn" data-card="pay">Record payment</button>';
+      } else {
+        const line = (t.pay_status === "confirmed" ? "Payment confirmed" : "Payment recorded") + ": " +
+          (METHOD_LABEL[t.pay_method] || "") + (t.pay_amount != null ? " · " + peso(t.pay_amount) : "") + (t.pay_ref ? " · Ref " + t.pay_ref : "");
+        pay = '<p class="jc-pay">' + escapeHtml(line) + "</p>";
+        if (t.pay_status === "paid") {
+          pay += t.pay_marked_by !== me
+            ? '<button type="button" class="job-btn" data-card="confirm">Confirm I received it</button>'
+            : '<p class="jc-note">Waiting for the other person to confirm.</p>';
+        }
+      }
+    }
+
+    el.innerHTML = '<summary><span class="jc-title">Job details</span><span class="jc-sum">' + escapeHtml(summary) + "</span></summary>" +
+      '<div class="jc-body">' +
+      row("What", t.scope) + row("Price", t.price_text) + row("When", when) + row("Address", t.address) +
+      (canEdit ? '<button type="button" class="job-btn ghost" data-card="edit">Edit details</button>' : "") + pay + "</div>";
+    el.hidden = false;
+    el.open = !!chat.cardOpen;
+    el.querySelectorAll("[data-card]").forEach(b => {
+      b.onclick = () => {
+        const act = b.getAttribute("data-card");
+        if (act === "edit") openTerms();
+        if (act === "pay") openPay();
+        if (act === "confirm") confirmPayment();
+      };
+    });
+  }
+  $("job-card").addEventListener("toggle", () => { chat.cardOpen = $("job-card").open; });
+
+  function openTerms() {
+    const t = chat.thread;
+    if (!t) return;
+    $("tm-scope").value = t.scope || "";
+    $("tm-price").value = t.price_text || "";
+    $("tm-date").value = t.sched_date || "";
+    $("tm-time").value = /^\d{1,2}:\d{2}/.test(t.sched_time || "") ? String(t.sched_time).slice(0, 5) : "";
+    $("tm-address").value = t.address || "";
+    $("terms-backdrop").hidden = false;
+  }
+  bindSheet("terms-backdrop", "terms-close");
+  $("terms-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const t = chat.thread;
+    if (!t) return;
+    const price = $("tm-price").value.trim();
+    if (!(aiNum(price) > 0)) { alert("Please include the price as a number, like ₱600 or ₱500/hr."); return; }
+    const { data, error } = await sb.from("threads").update({
+      scope: $("tm-scope").value.trim() || null,
+      price_text: price,
+      price_value: aiNum(price),
+      sched_date: $("tm-date").value || null,
+      sched_time: $("tm-time").value || null,
+      address: $("tm-address").value.trim() || null
+    }).eq("id", t.id).select().single();
+    if (error) { alert("Couldn't save the details: " + errText(error)); return; }
+    Object.assign(t, data);
+    $("terms-backdrop").hidden = true;
+    renderJobCard();
+    await sendMessage("Job details updated.", "system");
+    track("terms_updated", { thread_id: t.id, price_value: t.price_value, has_date: !!t.sched_date, has_address: !!t.address });
+  });
+
+  // ---------- CHAT: manual payment tracking (no money moves through Handle.ph) ----------
+  function openPay() {
+    const t = chat.thread;
+    if (!t) return;
+    $("pm-method").value = "gcash";
+    $("pm-amount").value = t.price_value || "";
+    $("pm-ref").value = "";
+    $("pay-backdrop").hidden = false;
+  }
+  bindSheet("pay-backdrop", "pay-close");
+  $("pay-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const t = chat.thread;
+    if (!t) return;
+    const method = $("pm-method").value;
+    const { data, error } = await sb.from("threads").update({
+      pay_method: method,
+      pay_amount: parseFloat($("pm-amount").value),
+      pay_ref: $("pm-ref").value.trim() || null,
+      pay_status: "paid"
+    }).eq("id", t.id).select().single();
+    if (error) { alert("Couldn't save the payment: " + errText(error)); return; }
+    Object.assign(t, data);
+    $("pay-backdrop").hidden = true;
+    renderJobCard();
+    await sendMessage("Payment recorded (" + (METHOD_LABEL[method] || method) + ").", "system");
+    track("payment_recorded", { thread_id: t.id, method: method, amount: t.pay_amount, price_value: t.price_value });
+  });
+
+  async function confirmPayment() {
+    const t = chat.thread;
+    if (!t) return;
+    const { data, error } = await sb.from("threads").update({ pay_status: "confirmed" }).eq("id", t.id).select().single();
+    if (error) { alert("Couldn't confirm the payment: " + errText(error)); return; }
+    Object.assign(t, data);
+    renderJobCard();
+    await sendMessage("Payment confirmed.", "system");
+    track("payment_confirmed", { thread_id: t.id, method: t.pay_method });
   }
 
   // ---------- MOBILE HELPERS ----------
