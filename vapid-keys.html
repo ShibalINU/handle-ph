@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handle.ph push key generator</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px;color:#12163A;line-height:1.5}
+  button{background:#4C6FFF;color:#fff;border:0;border-radius:999px;padding:12px 22px;font-size:1rem;font-weight:600;cursor:pointer}
+  textarea{width:100%;font-family:monospace;font-size:.85rem;padding:10px;border:1px solid #ccd;border-radius:10px;margin:4px 0 14px}
+  .warn{background:#FFF0E5;border-radius:12px;padding:12px 14px;margin:16px 0;font-size:.92rem}
+</style></head><body>
+<h1>Push key generator</h1>
+<p>This runs only in your browser. Nothing is uploaded.</p>
+<div class="warn"><b>Never upload this file's output (the private key) to GitHub</b> or share it. Only the public key goes in <code>config.js</code>.</div>
+<button id="go">Generate my keys</button>
+<div id="out" hidden>
+  <h3>Public key (goes in config.js and Supabase secret VAPID_PUBLIC_KEY)</h3>
+  <textarea id="pub" rows="2" readonly></textarea>
+  <h3>Private key (ONLY in Supabase secret VAPID_PRIVATE_KEY)</h3>
+  <textarea id="priv" rows="2" readonly></textarea>
+</div>
+<script>
+const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c => c.charCodeAt(0));
+document.getElementById("go").onclick = async () => {
+  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+  const x = fromB64u(jwk.x), y = fromB64u(jwk.y);
+  const pub = new Uint8Array(65); pub[0] = 4; pub.set(x, 1); pub.set(y, 33);
+  document.getElementById("pub").value = b64u(pub);
+  document.getElementById("priv").value = jwk.d;
+  document.getElementById("out").hidden = false;
+};
+</script></body></html>
