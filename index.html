@@ -164,6 +164,33 @@
         </select>
       </div>
 
+      <div class="filter-bar filter-row2">
+        <select id="browse-sort" aria-label="Sort by">
+          <option value="best">Sort: Best match</option>
+          <option value="rating">Top rated</option>
+          <option value="price_low">Price: low to high</option>
+          <option value="price_high">Price: high to low</option>
+          <option value="newest">Newest</option>
+          <option value="nearest">Nearest to me</option>
+        </select>
+        <select id="browse-rating" aria-label="Minimum rating">
+          <option value="">Any rating</option>
+          <option value="4">Rated 4+ stars</option>
+          <option value="3">Rated 3+ stars</option>
+        </select>
+        <select id="browse-price" aria-label="Maximum price">
+          <option value="">Any price</option>
+          <option value="500">Up to ₱500</option>
+          <option value="1000">Up to ₱1,000</option>
+          <option value="2500">Up to ₱2,500</option>
+          <option value="5000">Up to ₱5,000</option>
+        </select>
+        <button type="button" class="near-btn" id="near-me-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+          Near me
+        </button>
+      </div>
+
       <p class="result-count" id="result-count"></p>
 
       <div class="listing-grid" id="listing-grid"></div>
@@ -347,6 +374,12 @@
       <div class="filter-bar" id="jb-filters">
         <select id="jb-category"><option value="">All types of work</option></select>
         <select id="jb-location"><option value="">All areas</option></select>
+        <select id="jb-sort" aria-label="Sort jobs">
+          <option value="match">Sort: Best match</option>
+          <option value="newest">Newest</option>
+          <option value="nearest">Nearest to me</option>
+          <option value="budget">Highest budget</option>
+        </select>
       </div>
       <div id="jobboard-list" class="jobs-list"></div>
       <p class="empty-state" id="jobboard-empty" hidden></p>
@@ -449,6 +482,10 @@
       <input type="text" id="rv-comment" maxlength="300" placeholder="Short comment (optional)">
       <button type="submit">Submit review</button>
     </form>
+    <div class="qr-strip" id="qr-strip" hidden>
+      <button type="button" class="qr-lang" id="qr-lang" aria-label="Change quick reply language">TL</button>
+      <div class="qr-chips" id="qr-chips"></div>
+    </div>
     <form id="contact-form" class="chat-input-row">
       <input type="text" id="c-message" required placeholder="Type a message..." autocomplete="off" maxlength="2000">
       <button type="submit" aria-label="Send message">Send</button>
@@ -528,6 +565,10 @@
       <span class="acct-row-title" id="acct-switch-title"></span>
       <span class="acct-row-sub" id="acct-switch-sub"></span>
     </button>
+    <button type="button" class="acct-row" id="acct-push" hidden>
+      <span class="acct-row-title" id="acct-push-title"></span>
+      <span class="acct-row-sub" id="acct-push-sub"></span>
+    </button>
     <button type="button" class="acct-row" id="acct-switch-google">
       <span class="acct-row-title">Switch Google account</span>
       <span class="acct-row-sub">Sign in with a different Gmail address</span>
@@ -543,6 +584,7 @@
   <div class="modal notif-sheet" role="dialog" aria-labelledby="notif-title">
     <button class="modal-close" id="notif-close" aria-label="Close">&times;</button>
     <h3 id="notif-title">Notifications</h3>
+    <button type="button" class="link-btn" id="notif-push" hidden>Turn on push notifications on this device</button>
     <div id="notif-list"></div>
     <p class="empty-state" id="notif-empty" hidden>You're all caught up.</p>
   </div>

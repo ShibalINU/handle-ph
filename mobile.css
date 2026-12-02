@@ -209,8 +209,14 @@ body.modal-open{overflow:hidden;}
   #view-myjobs > .wrap > .submit-btn{width:100%;}
   .job-item{padding:14px;}
   .job-item-actions .job-btn{min-height:40px;}
-  .card-actions{flex-direction:column; width:100%; max-width:132px;}
-  .listing-foot{align-items:flex-end;}
+  .card-actions .contact-btn{padding:11px 16px; min-height:44px;}
+  .listing-foot{gap:10px;}
   .jc-body{max-height:34vh;}
   .notif-sheet{max-height:86dvh;}
+}
+
+/* ---------- Batch 3 on phones ---------- */
+@media (max-width:760px){
+  .near-btn{flex:1 1 calc(50% - 4px); min-height:48px;}
+  .qr-chip{min-height:38px;}
 }

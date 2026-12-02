@@ -31,7 +31,7 @@ end $$;
 
 update public.profiles set is_worker   = true where role = 'worker';
 update public.profiles set is_customer = true where role = 'customer';
-
+  
 -- ---------- 2) Jobs posted by customers ----------
 create table if not exists public.jobs (
   id uuid primary key default gen_random_uuid(),
