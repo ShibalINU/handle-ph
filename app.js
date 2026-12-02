@@ -7,6 +7,7 @@
   const CFG = window.HANDLE_CONFIG || {};
   const SUPABASE_URL = String(CFG.SUPABASE_URL || "").trim().replace(/\/rest\/v1\/?$/, "").replace(/\/+$/, "");
   const SUPABASE_KEY = String(CFG.SUPABASE_KEY || "").trim();
+  const VAPID_PUBLIC_KEY = String(CFG.VAPID_PUBLIC_KEY || "").trim();   // optional: push notifications
 
   const CONFIGURED = /^https:\/\/.+\.supabase\.co$/.test(SUPABASE_URL) &&
                      SUPABASE_KEY.length > 20 && !/^PASTE/.test(SUPABASE_KEY) && !!window.supabase;
@@ -265,6 +266,8 @@
       title: r.title,
       desc: r.descr || "",
       rate: r.rate_text || "",
+      rateValue: aiNum(r.rate_text || ""),
+      created: r.created_at,
       location: r.location || ""
     };
   }
@@ -372,11 +375,22 @@
     const loc = $("browse-location").value;
     const isCustomer = currentRole() === "customer";
 
+    const minRating = parseFloat($("browse-rating").value) || 0;
+    const maxPrice = parseFloat($("browse-price").value) || 0;
+    const sort = $("browse-sort").value;
+    const metaOf = {};
     const shown = listings.filter(l => {
       const matchesTerm = !term || (l.title + " " + l.desc + " " + l.name + " " + l.category).toLowerCase().includes(term);
-      return matchesTerm && (!cat || l.category === cat) && (!loc || l.location === loc);
+      if (!(matchesTerm && (!cat || l.category === cat) && (!loc || l.location === loc))) return false;
+      const m = listingMeta(l);
+      metaOf[l.id] = m;
+      if (minRating && !(m.avg >= minRating)) return false;
+      if (maxPrice && !(l.rateValue != null && l.rateValue <= maxPrice)) return false;
+      return true;
     });
+    shown.sort((x, y) => cmpListings(x, y, sort, metaOf));
     lastResultCount = shown.length;
+    if (sort === "nearest" && !userPos) requestNearMe(renderListings);
 
     grid.innerHTML = "";
     countEl.textContent = shown.length + (shown.length === 1 ? " listing found" : " listings found");
@@ -389,6 +403,7 @@
         <span class="listing-cat">${escapeHtml(l.category)}</span>
         <h3>${escapeHtml(l.title)}</h3>
         <p class="listing-meta">${escapeHtml(l.name)} · ${escapeHtml(l.location)}</p>
+        ${badgesHtml(metaOf[l.id])}
         <p class="listing-desc">${escapeHtml(l.desc)}</p>
         <div class="listing-foot">
           <span class="listing-rate">${escapeHtml(l.rate)}</span>
@@ -417,12 +432,13 @@
       const term = $("browse-search").value.trim();
       const cat = $("browse-category").value;
       const loc = $("browse-location").value;
-      if (!term && !cat && !loc) return;
-      track("search", { term: term, category: cat, location: loc, results: lastResultCount });
+      const sort = $("browse-sort").value, minR = $("browse-rating").value, maxP = $("browse-price").value;
+      if (!term && !cat && !loc && sort === "best" && !minR && !maxP) return;
+      track("search", { term: term, category: cat, location: loc, sort: sort, min_rating: minR || null, max_price: maxP || null, near_me: !!userPos, results: lastResultCount });
     }, 900);
   }
 
-  ["browse-search", "browse-category", "browse-location"].forEach(id => {
+  ["browse-search", "browse-category", "browse-location", "browse-sort", "browse-rating", "browse-price"].forEach(id => {
     $(id).addEventListener("input", () => { renderListings(); trackSearchSoon(); });
   });
 
@@ -499,6 +515,9 @@
     chat.rendered = new Set();
     chat.reviewed = false;
     chat.sent = 0;
+    chat.lastMine = null;
+    chat.otherReadAt = null;
+    hideTyping();
 
     const iAmCustomer = t.customer_id === currentAccount.id;
     const other = iAmCustomer ? (t.worker && t.worker.name) : (t.customer && t.customer.name);
@@ -526,10 +545,15 @@
 
     chat.channel = sb.channel("thread-" + t.id)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "thread_id=eq." + t.id },
-        payload => { addMessage(payload.new); scrollChat(); })
+        payload => { addMessage(payload.new); scrollChat(); onIncoming(payload.new); })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "threads", filter: "id=eq." + t.id },
         payload => { if (chat.thread) { Object.assign(chat.thread, payload.new); renderJobBar(); renderJobCard(); } })
+      .on("broadcast", { event: "typing" }, ({ payload }) => onTypingEvent(payload))
+      .on("postgres_changes", { event: "*", schema: "public", table: "thread_reads", filter: "thread_id=eq." + t.id },
+        p => onReadsChange(p.new))
       .subscribe();
+    loadReads(t.id);
+    markRead();
 
     $("c-message").focus();
   }
@@ -580,6 +604,7 @@
     time.className = "chat-time" + (isMe ? "" : " from-other-time");
     time.textContent = formatTime(m.created_at);
     container.appendChild(time);
+    if (isMe) { chat.lastMine = { el: time, at: m.created_at }; updateSeen(); }
   }
 
   async function sendMessage(text, kind) {
@@ -698,6 +723,10 @@
       return Object.assign({}, t, { last: msgs[msgs.length - 1] || null });
     }).sort((a, b) => new Date(b.last ? b.last.created_at : b.created_at) - new Date(a.last ? a.last.created_at : a.created_at));
 
+    const readMap = {};
+    const rr = await sb.from("thread_reads").select("thread_id, read_at").eq("user_id", currentAccount.id);
+    (rr.data || []).forEach(x => { readMap[x.thread_id] = x.read_at; });
+
     list.innerHTML = "";
     empty.textContent = role === "worker"
       ? "No customer has messaged you yet. Make sure you've added at least one skill so people can find you."
@@ -710,7 +739,10 @@
       const last = t.last;
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "chat-list-item";
+      const rd = readMap[t.id];
+      const unread = !!(t.last && t.last.sender_id !== currentAccount.id && t.last.kind !== "system" &&
+                        (!rd || new Date(t.last.created_at) > new Date(rd)));
+      item.className = "chat-list-item" + (unread ? " is-unread" : "");
       item.innerHTML = `
         <div class="chat-list-avatar">${escapeHtml(initials(other))}</div>
         <div class="chat-list-info">
@@ -1442,6 +1474,7 @@
       $("acct-switch-sub").textContent = other === "worker" ? "Offer your skills and find jobs" : "Find workers and post jobs";
     }
     $("account-backdrop").hidden = false;
+    refreshPushRow();
   }
 
   async function switchMode(role) {
@@ -1519,6 +1552,7 @@
 
   async function openNotifs() {
     renderNotifs();
+    refreshPushRow();
     $("notif-backdrop").hidden = false;
     const unread = notifs.filter(x => !x.read_at);
     if (unread.length) {
@@ -1691,7 +1725,10 @@
   }
   $("jb-tab-open").addEventListener("click", () => setBoardTab("open"));
   $("jb-tab-offers").addEventListener("click", () => setBoardTab("offers"));
-  ["jb-category", "jb-location"].forEach(id => $(id).addEventListener("input", drawBoard));
+  ["jb-category", "jb-location", "jb-sort"].forEach(id => $(id).addEventListener("input", () => {
+    if (id === "jb-sort" && $("jb-sort").value === "nearest" && !userPos) { requestNearMe(drawBoard); return; }
+    drawBoard();
+  }));
 
   async function renderJobBoard() {
     if (!currentAccount) return;
@@ -1723,7 +1760,7 @@
     const shown = boardJobs
       .filter(j => (!cat || j.category === cat) && (!loc || j.location === loc))
       .map(j => ({ j: j, match: myCats.has(j.category.toLowerCase()) }))
-      .sort((x, y) => (y.match ? 1 : 0) - (x.match ? 1 : 0));
+      .sort(cmpJobs);
 
     const box = $("jobboard-list");
     box.innerHTML = "";
@@ -1747,7 +1784,7 @@
           ${j.urgency === "urgent" ? '<span class="listing-state is-urgent">Urgent</span>' : (match ? '<span class="listing-state is-live">Matches you</span>' : "")}
         </div>
         <p class="job-details">${escapeHtml(j.details || "")}</p>
-        <p class="job-by">Posted ${escapeHtml(timeAgo(j.created_at))} by ${escapeHtml(firstName(j.customer && j.customer.name))}</p>
+        <p class="job-by">Posted ${escapeHtml(timeAgo(j.created_at))} by ${escapeHtml(firstName(j.customer && j.customer.name))}${escapeHtml(distSuffix(j.location))}</p>
         <div class="job-item-actions">
           <button type="button" class="job-btn"${offered ? " disabled" : ""}>${offered ? "Offer sent" : "I'm interested"}</button>
         </div>`;
@@ -1853,6 +1890,7 @@
   const METHOD_LABEL = { gcash: "GCash", maya: "Maya", cash: "Cash", bank: "Bank transfer", other: "Other" };
 
   function renderJobCard() {
+    renderQuickReplies();
     const t = chat.thread, el = $("job-card");
     if (!t) { el.hidden = true; return; }
     const me = currentAccount.id;
@@ -1965,6 +2003,313 @@
     renderJobCard();
     await sendMessage("Payment confirmed.", "system");
     track("payment_confirmed", { thread_id: t.id, method: t.pay_method });
+  }
+
+  // ======================================================================
+  // BATCH 3: near me + sort/filter, quick replies, typing + seen, push
+  // ======================================================================
+
+  // ---------- NEAR ME (city-level, computed in the browser; nothing is stored) ----------
+  const CITY_COORDS = {
+    "manila":[14.5995,120.9842],"metro manila":[14.5995,120.9842],"quezon city":[14.6760,121.0437],"qc":[14.6760,121.0437],
+    "makati":[14.5547,121.0244],"pasig":[14.5764,121.0851],"taguig":[14.5176,121.0509],"mandaluyong":[14.5794,121.0359],
+    "marikina":[14.6507,121.1029],"pasay":[14.5378,121.0014],"parañaque":[14.4793,121.0198],"paranaque":[14.4793,121.0198],
+    "las piñas":[14.4445,120.9939],"las pinas":[14.4445,120.9939],"muntinlupa":[14.4081,121.0415],"caloocan":[14.6488,120.9830],
+    "valenzuela":[14.7011,120.9830],"malabon":[14.6625,120.9569],"navotas":[14.6667,120.9417],"san juan":[14.6019,121.0355],
+    "pateros":[14.5446,121.0687],"antipolo":[14.5864,121.1758],"cainta":[14.5786,121.1222],"taytay":[14.5569,121.1325],
+    "bacoor":[14.4624,120.9645],"imus":[14.4297,120.9367],"dasmariñas":[14.3294,120.9367],"dasmarinas":[14.3294,120.9367],
+    "cavite city":[14.4791,120.8970],"general trias":[14.3869,120.8814],"tagaytay":[14.1153,120.9621],"kawit":[14.4363,120.9040],"silang":[14.2306,120.9753],
+    "santa rosa":[14.3122,121.1114],"biñan":[14.3333,121.0806],"binan":[14.3333,121.0806],"san pedro":[14.3589,121.0475],
+    "calamba":[14.2117,121.1653],"cabuyao":[14.2784,121.1236],"los baños":[14.1699,121.2411],"los banos":[14.1699,121.2411],
+    "san pablo":[14.0683,121.3258],"santa cruz":[14.2792,121.4160],"batangas city":[13.7565,121.0583],"batangas":[13.7565,121.0583],
+    "lipa":[13.9411,121.1631],"tanauan":[14.0856,121.1494],"nasugbu":[14.0687,120.6320],"lucena":[13.9373,121.6173],"tayabas":[14.0259,121.5933],
+    "malolos":[14.8527,120.8160],"meycauayan":[14.7370,120.9608],"san jose del monte":[14.8139,121.0453],"baliwag":[14.9540,120.8962],
+    "angeles":[15.1450,120.5887],"san fernando":[15.0286,120.6898],"olongapo":[14.8386,120.2842],"tarlac":[15.4755,120.5963],
+    "cabanatuan":[15.4868,120.9710],"baguio":[16.4023,120.5960],"dagupan":[16.0433,120.3333],"laoag":[18.1978,120.5936],
+    "vigan":[17.5747,120.3869],"tuguegarao":[17.6132,121.7270],
+    "naga":[13.6218,123.1948],"legazpi":[13.1391,123.7438],"iriga":[13.4219,123.4108],"sorsogon":[12.9742,124.0057],
+    "masbate":[12.3688,123.6178],"daet":[14.1122,122.9553],"tabaco":[13.3586,123.7300],"ligao":[13.2386,123.5353],
+    "virac":[13.5833,124.2333],"pili":[13.5811,123.2831],"puerto princesa":[9.7392,118.7353],"calapan":[13.4119,121.1803],
+    "cebu":[10.3157,123.8854],"mandaue":[10.3236,123.9223],"lapu-lapu":[10.3103,123.9494],"iloilo":[10.7202,122.5621],
+    "bacolod":[10.6713,122.9511],"tacloban":[11.2543,124.9632],"ormoc":[11.0064,124.6075],"dumaguete":[9.3068,123.3054],
+    "roxas":[11.5853,122.7511],"tagbilaran":[9.6500,123.8545],"kalibo":[11.7050,122.3640],
+    "davao":[7.1907,125.4553],"cagayan de oro":[8.4542,124.6319],"cdo":[8.4542,124.6319],"zamboanga":[6.9214,122.0790],
+    "general santos":[6.1164,125.1716],"gensan":[6.1164,125.1716],"butuan":[8.9475,125.5406],"cotabato":[7.2231,124.2452],
+    "iligan":[8.2280,124.2452],"surigao":[9.7899,125.4966],"tagum":[7.4478,125.8078],"pagadian":[7.8257,123.4370]
+  };
+  const CITY_KEYS = Object.keys(CITY_COORDS).sort((x, y) => y.length - x.length);
+  let userPos = null;
+
+  function cityOf(text) {
+    const t = " " + String(text || "").toLowerCase().replace(/[.,]/g, " ") + " ";
+    const k = CITY_KEYS.find(key => t.includes(" " + key + " ") || (key.length > 4 && t.includes(key)));
+    return k ? CITY_COORDS[k] : null;
+  }
+  function distanceTo(text) {
+    if (!userPos) return null;
+    const c = cityOf(text);
+    if (!c) return null;
+    const R = 6371, rad = x => x * Math.PI / 180;
+    const dLat = rad(c[0] - userPos.lat), dLng = rad(c[1] - userPos.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(userPos.lat)) * Math.cos(rad(c[0])) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function kmLabel(d) { return d == null ? "" : d < 1 ? "Under 1 km away" : "~" + Math.round(d) + " km away"; }
+  function distSuffix(loc) { const d = distanceTo(loc); return d == null ? "" : " · " + kmLabel(d); }
+
+  function requestNearMe(done) {
+    if (!navigator.geolocation) { toast("Your browser can't share your location. Use the area filter instead."); return; }
+    toast("Finding your location...");
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        $("near-me-btn").classList.add("is-on");
+        track("near_me_used", { view: currentView });
+        if (done) done();
+      },
+      () => {
+        toast("Couldn't get your location. Allow location access, or use the area filter.");
+        if ($("browse-sort").value === "nearest") $("browse-sort").value = "best";
+        if ($("jb-sort").value === "nearest") $("jb-sort").value = "match";
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+    );
+  }
+  $("near-me-btn").addEventListener("click", () => {
+    requestNearMe(() => { $("browse-sort").value = "nearest"; renderListings(); trackSearchSoon(); });
+  });
+
+  function listingMeta(l) {
+    const rm = ratingMap[l.ownerId];
+    return { avg: rm ? rm.sum / rm.n : null, n: rm ? rm.n : 0, dist: distanceTo(l.location) };
+  }
+  function badgesHtml(m) {
+    if (!m) return "";
+    const parts = [m.avg != null ? '<span class="lb star">★ ' + m.avg.toFixed(1) + " (" + m.n + ")</span>" : '<span class="lb">New</span>'];
+    if (m.dist != null) parts.push('<span class="lb near">' + escapeHtml(kmLabel(m.dist)) + "</span>");
+    return '<p class="listing-badges">' + parts.join("") + "</p>";
+  }
+  function cmpListings(x, y, sort, metaOf) {
+    const mx = metaOf[x.id], my = metaOf[y.id];
+    const num = (v, dflt) => (v == null ? dflt : v);
+    const newest = () => new Date(y.created || 0) - new Date(x.created || 0);
+    if (sort === "rating") return (num(my.avg, -1) - num(mx.avg, -1)) || (my.n - mx.n) || newest();
+    if (sort === "price_low") return (num(x.rateValue, Infinity) - num(y.rateValue, Infinity)) || newest();
+    if (sort === "price_high") return (num(y.rateValue, -1) - num(x.rateValue, -1)) || newest();
+    if (sort === "newest") return newest();
+    if (sort === "nearest") return (num(mx.dist, Infinity) - num(my.dist, Infinity)) || newest();
+    // best match: rated workers first, then the closest when we know where you are, then newest
+    return (num(my.avg, 0) - num(mx.avg, 0)) || (userPos ? num(mx.dist, 1e9) - num(my.dist, 1e9) : 0) || newest();
+  }
+  function cmpJobs(x, y) {
+    const sort = $("jb-sort").value;
+    const newest = () => new Date(y.j.created_at) - new Date(x.j.created_at);
+    if (sort === "newest") return newest();
+    if (sort === "budget") return ((y.j.budget_value || 0) - (x.j.budget_value || 0)) || newest();
+    if (sort === "nearest") {
+      const dx = distanceTo(x.j.location), dy = distanceTo(y.j.location);
+      return ((dx == null ? 1e9 : dx) - (dy == null ? 1e9 : dy)) || newest();
+    }
+    return ((y.match ? 1 : 0) - (x.match ? 1 : 0)) || newest();
+  }
+
+  // ---------- QUICK REPLIES (Tagalog / English) ----------
+  const QR = {
+    customer: {
+      chatting: {
+        tl: ["Magkano po?", "Available po ba kayo bukas?", "Saan po kayo located?", "Pwede po bang makita ang past work?", "Salamat po!"],
+        en: ["How much would it cost?", "Are you available tomorrow?", "Where are you based?", "Can I see your past work?", "Thank you!"]
+      },
+      agreed: {
+        tl: ["Anong oras po kayo darating?", "Pakilagay po sa Job details ang final price.", "Sige po, maraming salamat!"],
+        en: ["What time will you arrive?", "Please put the final price in Job details.", "Great, thank you!"]
+      },
+      completed: {
+        tl: ["Salamat po, ang ganda ng trabaho!", "Magbabayad na po ako, pakicheck po.", "Babalik po ako sa susunod!"],
+        en: ["Thank you, great work!", "I'm sending the payment now, please check.", "I'll book you again!"]
+      }
+    },
+    worker: {
+      chatting: {
+        tl: ["Hello po! Ano pong maitutulong ko?", "Pwede po ako bukas ng umaga.", "Ang rate ko po ay ₱", "Pakisend po ang address at schedule.", "Salamat po!"],
+        en: ["Hello! How can I help?", "I'm available tomorrow morning.", "My rate is ₱", "Please send the address and schedule.", "Thank you!"]
+      },
+      agreed: {
+        tl: ["Papunta na po ako.", "Darating po ako sa napagkasunduang oras.", "Tapos na po ang trabaho, pakicheck po."],
+        en: ["I'm on my way.", "I'll arrive at the agreed time.", "The work is done, please check."]
+      },
+      completed: {
+        tl: ["Salamat po sa tiwala!", "Natanggap ko na po ang bayad, salamat!", "Tawag lang po kayo ulit kung may kailangan."],
+        en: ["Thank you for trusting me!", "I received the payment, thanks!", "Message me anytime you need help again."]
+      }
+    }
+  };
+  function qrLang() { try { return localStorage.getItem("handleph_qr_lang") || "tl"; } catch (e) { return "tl"; } }
+
+  function renderQuickReplies() {
+    const t = chat.thread, strip = $("qr-strip");
+    if (!t || t.job_status === "cancelled") { strip.hidden = true; return; }
+    const role = t.customer_id === currentAccount.id ? "customer" : "worker";
+    const lang = qrLang();
+    const list = (QR[role][t.job_status] || QR[role].chatting)[lang];
+    $("qr-lang").textContent = lang === "tl" ? "TL" : "EN";
+    const box = $("qr-chips");
+    box.innerHTML = "";
+    list.forEach(txt => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "qr-chip"; b.textContent = txt;
+      b.onclick = () => {
+        const input = $("c-message");
+        input.value = txt;
+        input.focus();
+        input.setSelectionRange(txt.length, txt.length);
+        track("quick_reply_used", { lang: lang, status: t.job_status });
+        sendTypingThrottled();
+      };
+      box.appendChild(b);
+    });
+    strip.hidden = false;
+  }
+  $("qr-lang").addEventListener("click", () => {
+    try { localStorage.setItem("handleph_qr_lang", qrLang() === "tl" ? "en" : "tl"); } catch (e) { /* ignore */ }
+    renderQuickReplies();
+  });
+
+  // ---------- TYPING + SEEN ----------
+  let typingTimer = null, lastTypingSent = 0;
+
+  function showTyping() {
+    let el = $("typing-indicator");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "typing-indicator";
+      el.id = "typing-indicator";
+      el.innerHTML = "<span></span><span></span><span></span>";
+    }
+    $("chat-messages").appendChild(el);
+    scrollChat();
+  }
+  function hideTyping() {
+    clearTimeout(typingTimer);
+    const el = $("typing-indicator");
+    if (el) el.remove();
+  }
+  function onTypingEvent(payload) {
+    if (!payload || payload.uid === currentAccount.id) return;
+    showTyping();
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(hideTyping, 3500);
+  }
+  function sendTypingThrottled() {
+    if (!chat.channel || Date.now() - lastTypingSent < 2000) return;
+    lastTypingSent = Date.now();
+    try { chat.channel.send({ type: "broadcast", event: "typing", payload: { uid: currentAccount.id } }); } catch (e) { /* ignore */ }
+  }
+  $("c-message").addEventListener("input", sendTypingThrottled);
+
+  function updateSeen() {
+    const lm = chat.lastMine;
+    if (!lm) return;
+    const seen = chat.otherReadAt && new Date(chat.otherReadAt) >= new Date(lm.at);
+    lm.el.textContent = formatTime(lm.at) + (seen ? " · Seen" : "");
+  }
+  async function loadReads(threadId) {
+    const { data } = await sb.from("thread_reads").select("user_id, read_at").eq("thread_id", threadId);
+    const other = (data || []).find(r => r.user_id !== currentAccount.id);
+    chat.otherReadAt = other ? other.read_at : null;
+    updateSeen();
+  }
+  function onReadsChange(row) {
+    if (!row || row.user_id === currentAccount.id) return;
+    chat.otherReadAt = row.read_at;
+    updateSeen();
+  }
+  async function markRead() {
+    if (!chat.thread || !currentAccount || document.visibilityState === "hidden") return;
+    await sb.from("thread_reads").upsert(
+      { thread_id: chat.thread.id, user_id: currentAccount.id, read_at: new Date().toISOString() },
+      { onConflict: "thread_id,user_id" });
+  }
+  function onIncoming(m) {
+    if (m.sender_id !== currentAccount.id) { hideTyping(); markRead(); }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && chat.thread) markRead(); });
+
+  // ---------- PUSH NOTIFICATIONS (optional, needs the server setup in push-setup/) ----------
+  function pushSupported() {
+    return !!VAPID_PUBLIC_KEY && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  }
+  function urlB64ToUint8Array(b64) {
+    const pad = "=".repeat((4 - b64.length % 4) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, c => c.charCodeAt(0));
+  }
+  async function currentPushSub() {
+    if (!pushSupported()) return null;
+    const reg = await navigator.serviceWorker.ready;
+    return reg.pushManager.getSubscription();
+  }
+
+  async function enablePush() {
+    if (!pushSupported()) return;
+    if (Notification.permission === "denied") {
+      alert("Notifications are blocked for this site. Turn them on in your browser or phone settings, then try again.");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { toast("Notifications stay off"); return; }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(VAPID_PUBLIC_KEY) });
+      const j = sub.toJSON();
+      const { error } = await sb.rpc("save_push_subscription", {
+        p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_ua: navigator.userAgent.slice(0, 200)
+      });
+      if (error) throw error;
+      track("push_enabled", {});
+      toast("Push notifications are on for this device");
+    } catch (e) {
+      alert("Couldn't turn on notifications: " + errText(e));
+    }
+    refreshPushRow();
+  }
+  async function disablePush() {
+    try {
+      const sub = await currentPushSub();
+      if (sub) {
+        await sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+        await sub.unsubscribe();
+      }
+      track("push_disabled", {});
+      toast("Push notifications are off for this device");
+    } catch (e) { /* ignore */ }
+    refreshPushRow();
+  }
+  async function togglePush() {
+    const sub = await currentPushSub();
+    if (sub) await disablePush(); else await enablePush();
+  }
+
+  async function refreshPushRow() {
+    const row = $("acct-push"), bellBtn = $("notif-push");
+    const iosNeedsInstall = isIos && !isStandalone;
+    if (!VAPID_PUBLIC_KEY) { row.hidden = true; bellBtn.hidden = true; return; }
+    if (iosNeedsInstall) {
+      row.hidden = false;
+      $("acct-push-title").textContent = "Push notifications";
+      $("acct-push-sub").textContent = "On iPhone: tap Share, then Add to Home Screen, then open the app";
+      row.onclick = null;
+      bellBtn.hidden = true;
+      return;
+    }
+    if (!pushSupported()) { row.hidden = true; bellBtn.hidden = true; return; }
+    const sub = await currentPushSub();
+    row.hidden = false;
+    $("acct-push-title").textContent = sub ? "Turn off push notifications" : "Turn on push notifications";
+    $("acct-push-sub").textContent = sub ? "You get alerts for messages, offers, and jobs" : "Get alerts even when the app is closed";
+    row.onclick = togglePush;
+    bellBtn.hidden = !!sub;
+    bellBtn.onclick = togglePush;
   }
 
   // ---------- MOBILE HELPERS ----------
