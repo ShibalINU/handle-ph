@@ -5,5 +5,6 @@
 // SUPABASE_KEY: the PUBLISHABLE key (starts with sb_publishable_). Never the secret key.
 window.HANDLE_CONFIG = {
   SUPABASE_URL: "https://xkebheyxajyaeaojhteq.supabase.co",
-  SUPABASE_KEY: " sb_publishable_LvKWyN_NeIdcUA0PXXNqtw_c8fGXEn_"
+  SUPABASE_KEY: " sb_publishable_LvKWyN_NeIdcUA0PXXNqtw_c8fGXEn_",
+  VAPID_PUBLIC_KEY: "BBIUN36Ag2DYCdqYwipizqg5iv0GZfPOvRCk3_VyqO6LlpuN5D97I4MP05ucyQ1ilAoQ1DxZVBOknnrINmdCAVk",
 };
